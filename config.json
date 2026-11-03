@@ -10,9 +10,14 @@
   "l2_line_size": 16,
   "l2_associativity": 4,
   "l2_hit_time": 10,
+  "l3_size": 16384,
+  "l3_line_size": 16,
+  "l3_associativity": 8,
+  "l3_hit_time": 20,
   "mem_penalty": 50,
   "memory_size": 65536,
   "pipeline_stages": 5,
   "max_cycles": 50000,
-  "scheduler_mode": "threaded"
+  "scheduler_mode": "threaded",
+  "cache_mode": 1
 }

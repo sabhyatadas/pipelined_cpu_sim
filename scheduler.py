@@ -48,6 +48,14 @@ class ThreadedScheduler:
 def _core_process_worker(core, result_queue):
     """Worker for multiprocessing: runs one core to completion, sends results back."""
     output = core.run_to_completion()
+    l3_hits = (
+        core.memory.l3.hits if hasattr(core.memory, "l3") and core.memory.l3 else 0
+    )
+    l3_misses = (
+        core.memory.l3.misses if hasattr(core.memory, "l3") and core.memory.l3 else 0
+    )
+    tot_lat = getattr(core.memory, "total_read_latency", 0)
+    tot_reads = getattr(core.memory, "total_reads", 0)
     result_queue.put(
         {
             "core_id": core.core_id,
@@ -60,6 +68,10 @@ def _core_process_worker(core, result_queue):
             "l1_misses": core.memory.l1.misses,
             "l2_hits": core.memory.l2.hits,
             "l2_misses": core.memory.l2.misses,
+            "l3_hits": l3_hits,
+            "l3_misses": l3_misses,
+            "total_read_latency": tot_lat,
+            "total_reads": tot_reads,
         }
     )
 
