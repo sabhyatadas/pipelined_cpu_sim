@@ -36,6 +36,7 @@ ENV/
 *.log
 
 # Academic & Research Papers (local references)
+reports/
 res_peppers/
 papers/
 *plag*.pdf

@@ -28,7 +28,6 @@ A configurable 10-core 64-bit CPU simulator with in-order pipelining, Tomasulo o
 - [Workload Benchmarks](#workload-benchmarks)
 - [Sample Execution Outputs](#sample-execution-outputs)
 - [Verification Coverage](#verification-coverage)
-- [Technical Reports](#technical-reports)
 - [Roadmap](#roadmap)
 - [License](#license)
 
@@ -349,11 +348,6 @@ pipelined-cpu-sim/
 ├── cache_design_space.csv      # Tabular output of all 36 evaluated cache configurations
 ├── cache_design_pareto.html    # Interactive SVG Pareto frontier chart
 ├── hpc_architecture_diagram.html # Interactive system micro-architecture schematic
-├── reports/                    # Academic conference papers & research documentation
-│   ├── final_report.pdf        # Compiled conference paper
-│   ├── final_report.tex        # Springer LNCS paper source
-│   ├── ieee_report.tex         # IEEE Transactions formatted paper source
-│   └── springer_report_draft.tex
 └── LICENSE                     # MIT License
 ```
 
@@ -576,16 +570,6 @@ The automated test suite in `test_suite.py` exercises every critical corner case
 13. `test_cache_mode_5_all_parallel`: Concurrent three-level broadcast verification.
 14. `test_ooo_arithmetic_and_reordering`: Validates Tomasulo out-of-order instruction issue with arithmetic reordering.
 15. `test_ooo_store_to_load_forwarding`: Verifies uncommitted store buffer forwarding to dependent loads.
-
----
-
-## Technical Reports
-
-The `reports/` directory contains academic conference paper drafts detailing the simulator's theoretical formulation, evaluation methodology, and architectural findings:
-
-- `reports/final_report.pdf`: Complete compiled academic report with performance plots and system diagrams.
-- `reports/ieee_report.tex`: IEEE Transactions on Computer Architecture submission draft.
-- `reports/springer_report_draft.tex`: Springer LNCS (Lecture Notes in Computer Science) proceedings draft.
 
 ---
 
