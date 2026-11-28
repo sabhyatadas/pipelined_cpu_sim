@@ -35,7 +35,7 @@ def test_basic_alu():
         HALT
     """)
     assert core.output == [10], f"Expected [10], got {core.output}"
-    print("✓ basic ALU")
+    print("[PASS] basic ALU")
 
 
 def test_memory_ld_st():
@@ -52,7 +52,7 @@ def test_memory_ld_st():
     """)
     assert core.output == [42, 42], f"Expected [42,42], got {core.output}"
     assert core.stalls >= 1, "Expected at least one load-use stall"
-    print(f"✓ memory LD/ST (stalls={core.stalls})")
+    print(f"[PASS] memory LD/ST (stalls={core.stalls})")
 
 
 def test_stack_and_subroutines():
@@ -69,7 +69,7 @@ def test_stack_and_subroutines():
         RET
     """)
     assert core.output == [99, 77], f"Expected [99,77], got {core.output}"
-    print("✓ stack + subroutines")
+    print("[PASS] stack + subroutines")
 
 
 def test_flags_and_branches():
@@ -87,7 +87,7 @@ def test_flags_and_branches():
         HALT
     """)
     assert core.output == [1], f"Expected [1], got {core.output}"
-    print("✓ flags + signed branch JL")
+    print("[PASS] flags + signed branch JL")
 
 
 # ---------------------------------------------------------------------
@@ -106,7 +106,7 @@ def test_forwarding_removes_alu_stall():
     """)
     assert core.output == [16], f"Expected [16], got {core.output}"
     assert core.stalls <= 1, f"Forwarding failed: {core.stalls} stalls"
-    print(f"✓ ALU forwarding (stalls={core.stalls})")
+    print(f"[PASS] ALU forwarding (stalls={core.stalls})")
 
 
 def test_load_use_stalls_exactly_once():
@@ -119,7 +119,7 @@ def test_load_use_stalls_exactly_once():
         HALT
     """)
     assert core.output == [16], f"Expected [16], got {core.output}"
-    print(f"✓ load-use stall (stalls={core.stalls})")
+    print(f"[PASS] load-use stall (stalls={core.stalls})")
 
 
 def test_pipeline_cpi_is_realistic():
@@ -139,7 +139,7 @@ def test_pipeline_cpi_is_realistic():
     assert core.instructions > 0
     cpi = core.cycles / core.instructions
     assert 1.0 < cpi < 2.0, f"Unrealistic CPI={cpi:.3f} (cycles={core.cycles}, instrs={core.instructions})"
-    print(f"✓ realistic CPI ({cpi:.3f} over {core.instructions} instrs)")
+    print(f"[PASS] realistic CPI ({cpi:.3f} over {core.instructions} instrs)")
 
 
 # ---------------------------------------------------------------------
@@ -159,7 +159,7 @@ def test_cache_mode_1_sequential_l1_l2():
     assert core.memory.mode == 1
     assert core.memory.l1.hits > 0
     assert core.memory.amat > 0
-    print(f"✓ Cache Mode 1 (L1->L2->Mem, AMAT={core.memory.amat:.2f} cycles)")
+    print(f"[PASS] Cache Mode 1 (L1->L2->Mem, AMAT={core.memory.amat:.2f} cycles)")
 
 
 def test_cache_mode_2_sequential_l1_l2_l3():
@@ -175,7 +175,7 @@ def test_cache_mode_2_sequential_l1_l2_l3():
     assert core.memory.mode == 2
     assert hasattr(core.memory, "l3")
     assert core.memory.amat > 0
-    print(f"✓ Cache Mode 2 (L1->L2->L3->Mem, AMAT={core.memory.amat:.2f} cycles)")
+    print(f"[PASS] Cache Mode 2 (L1->L2->L3->Mem, AMAT={core.memory.amat:.2f} cycles)")
 
 
 def test_cache_mode_3_parallel_l2_l3():
@@ -192,7 +192,7 @@ def test_cache_mode_3_parallel_l2_l3():
     assert core.memory.l2.hits + core.memory.l2.misses > 0
     assert core.memory.l3.hits + core.memory.l3.misses > 0
     assert core.memory.amat > 0
-    print(f"✓ Cache Mode 3 (L1->[L2||L3]->Mem, AMAT={core.memory.amat:.2f} cycles)")
+    print(f"[PASS] Cache Mode 3 (L1->[L2||L3]->Mem, AMAT={core.memory.amat:.2f} cycles)")
 
 
 def test_cache_mode_4_parallel_l1_l3():
@@ -209,7 +209,7 @@ def test_cache_mode_4_parallel_l1_l3():
     assert core.memory.l1.hits + core.memory.l1.misses > 0
     assert core.memory.l3.hits + core.memory.l3.misses > 0
     assert core.memory.amat > 0
-    print(f"✓ Cache Mode 4 ([L1||L3]->L2->Mem, AMAT={core.memory.amat:.2f} cycles)")
+    print(f"[PASS] Cache Mode 4 ([L1||L3]->L2->Mem, AMAT={core.memory.amat:.2f} cycles)")
 
 
 def test_cache_mode_5_all_parallel():
@@ -227,7 +227,7 @@ def test_cache_mode_5_all_parallel():
     assert core.memory.l2.hits + core.memory.l2.misses > 0
     assert core.memory.l3.hits + core.memory.l3.misses > 0
     assert core.memory.amat > 0
-    print(f"✓ Cache Mode 5 ([L1||L2||L3]->Mem, AMAT={core.memory.amat:.2f} cycles)")
+    print(f"[PASS] Cache Mode 5 ([L1||L2||L3]->Mem, AMAT={core.memory.amat:.2f} cycles)")
 
 
 def test_branch_predictor_accuracy():
@@ -247,7 +247,7 @@ def test_branch_predictor_accuracy():
     assert core.branch_predictor is not None
     acc = core.branch_predictor.accuracy
     assert acc >= 0.80, f"Expected accuracy >= 80%, got {acc * 100:.2f}%"
-    print(f"✓ 2-bit branch predictor accuracy ({acc * 100:.1f}%)")
+    print(f"[PASS] 2-bit branch predictor accuracy ({acc * 100:.1f}%)")
 
 
 # ---------------------------------------------------------------------
@@ -270,7 +270,7 @@ def test_ooo_arithmetic_and_reordering():
     core.run_to_completion()
     assert core.output == [35, 10], f"Expected [35, 10], got {core.output}"
     assert core.ooo_issues > 0, "Expected out-of-order execution"
-    print(f"✓ OoO reordering (ooo_issues={core.ooo_issues})")
+    print(f"[PASS] OoO reordering (ooo_issues={core.ooo_issues})")
 
 
 def test_ooo_store_to_load_forwarding():
@@ -285,7 +285,7 @@ def test_ooo_store_to_load_forwarding():
     core = OoOCore(0, Assembler().assemble(asm.splitlines()), Cache())
     core.run_to_completion()
     assert core.output == [42], f"Expected [42], got {core.output}"
-    print("✓ OoO store-to-load forwarding")
+    print("[PASS] OoO store-to-load forwarding")
 
 
 # ---------------------------------------------------------------------
@@ -318,10 +318,11 @@ def run_all():
             t()
             passed += 1
         except AssertionError as e:
-            print(f"✗ {t.__name__}: {e}")
+            print(f"[FAIL] {t.__name__}: {e}")
         except Exception as e:
-            print(f"✗ {t.__name__}: unexpected {type(e).__name__}: {e}")
+            print(f"[FAIL] {t.__name__}: unexpected {type(e).__name__}: {e}")
     print(f"\n{passed}/{len(ALL_TESTS)} tests passed")
+    return passed == len(ALL_TESTS)
     return passed == len(ALL_TESTS)
 
 

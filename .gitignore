@@ -34,3 +34,15 @@ ENV/
 
 # Logs
 *.log
+
+# Academic & Research Papers (local references)
+res_peppers/
+papers/
+*plag*.pdf
+*plagiarism*.pdf
+*.synctex.gz
+*.aux
+*.bbl
+*.blg
+*.out
+

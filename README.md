@@ -1,186 +1,332 @@
 # pipelined-cpu-sim
 
-A from-scratch, **10-core 64-bit pipelined CPU simulator** written in pure Python.  
-Models a real micro-architecture end-to-end: a custom ISA, a 2-pass assembler, a 5-stage pipeline with data-hazard forwarding and branch penalties, a 2-level private/shared cache hierarchy, and a parallel scheduler — all driven by benchmark programs that exercise every feature.
+A configurable 10-core 64-bit CPU simulator with in-order pipelining, Tomasulo out-of-order execution, multi-mode cache hierarchies, and Pareto design space exploration. Written from scratch in pure Python with zero external dependencies.
 
 ---
 
 ## Table of Contents
 
-- [Motivation](#motivation)
-- [Feature Highlights](#feature-highlights)
-- [Architecture Overview](#architecture-overview)
+- [Motivation and Design Goals](#motivation-and-design-goals)
+- [Interactive Visualizations](#interactive-visualizations)
+- [System Architecture](#system-architecture)
   - [System Layout](#system-layout)
-  - [ISA Reference](#isa-reference)
+  - [Instruction Set Architecture (ISA)](#instruction-set-architecture-isa)
   - [Instruction Encoding (32-bit)](#instruction-encoding-32-bit)
-  - [5-Stage Pipeline](#5-stage-pipeline)
-  - [Cache Hierarchy](#cache-hierarchy)
-  - [Scheduler Modes](#scheduler-modes)
+  - [5-Stage In-Order Pipeline](#5-stage-in-order-pipeline)
+  - [Branch Prediction Unit](#branch-prediction-unit)
+  - [Out-of-Order Execution Engine (Tomasulo + ROB)](#out-of-order-execution-engine-tomasulo--rob)
+  - [Cache Hierarchy and 5 Flow Topologies](#cache-hierarchy-and-5-flow-topologies)
+  - [Scheduler Concurrency Models](#scheduler-concurrency-models)
+- [Design Space Exploration and Pareto Frontier](#design-space-exploration-and-pareto-frontier)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
   - [Requirements](#requirements)
-  - [Run](#run)
-  - [Run Tests](#run-tests)
-  - [Configuration](#configuration)
-- [Sample Output](#sample-output)
-- [Benchmarks](#benchmarks)
-- [Performance Metrics Explained](#performance-metrics-explained)
+  - [Quickstart](#quickstart)
+  - [Running the Regression Test Suite](#running-the-regression-test-suite)
+  - [CLI Flags Reference](#cli-flags-reference)
+  - [Hardware Configuration](#hardware-configuration)
+- [Workload Benchmarks](#workload-benchmarks)
+- [Sample Execution Outputs](#sample-execution-outputs)
+- [Verification Coverage](#verification-coverage)
+- [Technical Reports](#technical-reports)
 - [Roadmap](#roadmap)
+- [License](#license)
 
 ---
 
-## Motivation
+## Motivation and Design Goals
 
-Most CPU simulators are either toy projects (single instruction, no memory model) or heavyweight RTL simulators. This project sits deliberately in the middle — complex enough to produce meaningful micro-architectural numbers (variable CPI, AMAT, stall rates) while remaining readable Python you can step through with a debugger.
+Most computer architecture simulators fall into two extremes:
 
-It was built incrementally:
+1. **High-level toy simulators**: Single-cycle interpreters with trivial ALU operations, flat memory models, and no representation of clock edges, hazards, or latches.
+2. **Production-grade frameworks (gem5, SimpleScalar, ChampSim)**: Cycle-accurate simulators offering industrial fidelity at the cost of immense complexity, steep learning curves, and millions of lines of C++ code that make rapid experimentation difficult.
 
-| Phase | What was added |
-|---|---|
-| Phase 0 | 10-core scheduler skeleton, threaded & multiprocess modes |
-| Phase 1 | Full ISA (memory, stack, flags, branches), 2-pass assembler, 32-bit encoding |
-| Phase 2 | 5-stage pipeline with forwarding + stalls, 2-level cache hierarchy, AMAT reporting |
+I built this simulator to bridge that gap. The goal was to construct a completely transparent, cycle-by-cycle multi-core simulator where every clock edge, pipeline latch, reservation station slot, reorder buffer entry, and cache set can be inspected and reasoned about directly. 
 
----
-
-## Feature Highlights
-
-- **31-opcode custom ISA** — ALU, memory load/store (register-indirect and absolute), stack (PUSH/POP), subroutines (CALL/RET), condition flags (ZF/SF) and conditional branches (JE/JNE/JL/JGE)
-- **32-bit packed instruction encoding** — 3 formats (R-type, I-type, J-type) decoded with bitmasks, matching real RISC design
-- **5-stage pipeline** — Instruction Fetch → Decode → Execute → Memory → Write-Back, clocked with explicit pipeline registers
-- **Dynamic 2-bit Saturating Counter Branch Predictor** — Bimodal Pattern History Table + Branch Target Buffer (BTB) cuts branch flushes by up to 50% with ~90% prediction accuracy on loops
-- **Out-of-Order Execution Engine (`ooo_core.py`)** — Tomasulo's Algorithm with Reorder Buffer (ROB), Reservation Stations (RS), Common Data Bus (CDB), Register Alias Table (RAT), and Store-to-Load Forwarding
-- **5-Mode Cache Flow Topologies** — Sequential 2-level, sequential 3-level, parallel L2/L3, parallel L1/L3, and full parallel broadcast
-- **L3 Sensitivity Benchmarker (`benchmark_l3.py`)** — Sweeps L3 capacities (2KB–64KB) and associativities (1–16-way) across diverse workloads
-- **Cache Hierarchy Design Explorer (`design_explorer.py`)** — Automated parameter sweep across L1/L2/L3 configs, physical silicon area cost model (kGE), and Pareto Frontier extraction with interactive HTML charts
-- **Forwarding unit** — EX/MEM → EX and MEM/WB → EX bypasses eliminate most RAW stalls
-- **Load-use hazard detection** — inserts a 1-cycle bubble when a load result is needed in the very next ALU instruction
-- **Dual scheduler** — `--mode threaded` (Python threads, shared memory) or `--mode multiprocess` (OS processes, true parallelism, stats aggregated via Queue)
-- **Regression test suite** — 15 comprehensive unit tests covering ISA correctness, pipeline hazards, branch prediction, all 5 cache modes, and OoO execution
+The simulator models the hardware-software stack end-to-end:
+- Converting human-readable assembly into packed 32-bit binary words through a two-pass assembler.
+- Clocking an in-order 5-stage pipeline with forwarding paths and hazard interlocks.
+- Providing an alternative dynamic scheduling core implementing Tomasulo's algorithm with register renaming and in-order retirement.
+- Modeling multi-level private and shared cache banks across five distinct routing flows.
+- Measuring silicon area in gate equivalents to study architectural trade-offs along an empirical Pareto frontier.
 
 ---
 
-## Architecture Overview
+## Interactive Visualizations
+
+The repository includes standalone, zero-dependency interactive HTML artifacts with embedded SVG graphics and styling:
+
+- **System Micro-Architecture Schematic**:  
+  [Open Architecture Diagram](https://sabhyatadas.github.io/pipelined_cpu_sim/hpc_architecture_diagram.html)  
+  *(Alternative mirror: [HTMLPreview link](https://htmlpreview.github.io/?https://github.com/sabhyatadas/pipelined_cpu_sim/blob/main/hpc_architecture_diagram.html) or open `hpc_architecture_diagram.html` locally in any browser)*  
+  Interactive system diagram illustrating clock paths, latch registers, dual execution backends, cache interconnects, and pipeline stages with hoverable component descriptions.
+
+- **Pareto Frontier Design Space Explorer**:  
+  [Open Pareto Frontier Visualizer](https://sabhyatadas.github.io/pipelined_cpu_sim/cache_design_pareto.html)  
+  *(Alternative mirror: [HTMLPreview link](https://htmlpreview.github.io/?https://github.com/sabhyatadas/pipelined_cpu_sim/blob/main/cache_design_pareto.html) or open `cache_design_pareto.html` locally in any browser)*  
+  Interactive trade-off curve plotting silicon area (kGE) against Average Memory Access Time (AMAT) across 36 evaluated cache configurations.
+
+---
+
+## System Architecture
 
 ### System Layout
 
 ```
-main.py  ──▶  build_demo_cores()
-                  │
-                  ├── Assembler (assembler.py)   2-pass → List[int32]
-                  ├── demo_programs.py            3 benchmarks
-                  └── 10 × Core (cpu_core.py)    each with private L1
-                            │
-                     ┌──────▼──────┐
-                     │  Scheduler  │   threaded / multiprocess
-                     └──────┬──────┘
-                            │
-                     ┌──────▼──────────────────────┐
-                     │  5-Stage Pipeline (per core) │
-                     │  IF → ID → EX → MEM → WB    │
-                     │  + Forwarding + Stall logic  │
-                     └──────┬──────────────────────┘
-                            │
-                     ┌──────▼──────────────────────┐
-                     │  Memory Hierarchy (cache.py) │
-                     │  L1 (private) → L2 (shared)  │
-                     │             → Main Memory    │
-                     └─────────────────────────────┘
-                            │
-                     performance.py  →  Architecture Report
+main.py
+  |
+  +--> build_demo_cores()
+  |      |
+  |      +-- Assembler (assembler.py): 2-pass assembly -> List[int32]
+  |      +-- Workloads (demo_programs.py): Fibonacci, Bubble Sort, String Reverse
+  |      +-- 10 x Core Instances: Private L1 banks per core
+  |
+  +--> Scheduler (scheduler.py): Threaded or Multiprocess execution
+  |      |
+  |      +-- Execution Engine Choice:
+  |      |     [1] In-Order Core (cpu_core.py)
+  |      |           5-stage pipeline: IF -> ID -> EX -> MEM -> WB
+  |      |           ALU forwarding + load-use hazard bubble unit
+  |      |           2-bit bimodal saturating branch predictor + BTB
+  |      |     [2] Out-of-Order Core (ooo_core.py)
+  |      |           Tomasulo algorithm: RAT renaming + RS + CDB + ROB
+  |      |           Store-to-load forwarding + in-order retirement
+  |      |
+  |      +-- Memory Hierarchy (cache.py)
+  |            Private L1 -> Shared L2 -> Shared L3 -> Main Memory (64 KB)
+  |            5 configurable lookup topologies (sequential vs parallel)
+  |
+  +--> Performance Analyzer (performance.py)
+  |      Aggregates CPI, stalls, branch accuracy, cache hit rates, AMAT
+  |
+  +--> Design Explorer & Benchmarks (design_explorer.py, benchmark_l3.py)
+         SRAM physical area modeling (kGE) & Pareto frontier generation
 ```
 
-### ISA Reference
+---
 
-| Category | Mnemonics |
-|---|---|
-| **Load immediate / Move** | `LOAD Rd, imm` · `MOV Rd, Rs` |
-| **ALU (register)** | `ADD` · `SUB` · `MUL` · `DIV` · `AND` · `OR` · `XOR` |
-| **ALU (immediate)** | `ADDI Rd, Rs, imm` · `SHL Rd, Rs, imm` · `SHR Rd, Rs, imm` |
-| **Memory (register-indirect)** | `LD Rd, Rs` — `Rd = mem[Rs]` · `ST Rd, Rs` — `mem[Rd] = Rs` |
-| **Memory (absolute address)** | `LDI Rd, addr` — `Rd = mem[addr]` · `STI addr, Rs` — `mem[addr] = Rs` |
-| **Stack** | `PUSH Rs` · `POP Rd` |
-| **Subroutines** | `CALL target` — push PC+1; jump · `RET` — pop; jump |
-| **Compare** | `CMP Rs1, Rs2` · `CMPI Rs1, imm` — sets ZF and SF |
-| **Conditional branch** | `JE` · `JNE` · `JL` · `JGE` — all take a label target |
-| **Unconditional branch** | `JMP target` · `JNZ Rs, target` |
-| **System** | `PRINT Rs` · `NOP` · `HALT` |
+### Instruction Set Architecture (ISA)
 
-- **Registers**: `R0`–`R30` (64-bit GPRs) + `SP` alias for `R31`
-- **Stack pointer**: `SP = R31`, initialised per core to `4096 + core_id × 512` (no overlap between cores)
-- **Condition flags**: `ZF` (zero / equal) and `SF` (sign / less-than), set by `CMP`/`CMPI`
+The architecture defines a clean 31-opcode RISC-style instruction set operating on 64-bit general-purpose registers:
+
+- **Registers**: `R0` through `R30` are 64-bit general-purpose registers. `R31` is aliased as the Stack Pointer (`SP`), initialised with an isolated 512-byte stack frame per core (`4096 + core_id * 512`) to prevent data collisions during multi-core execution.
+- **Flags**: Zero Flag (`ZF`) and Sign Flag (`SF`), updated by `CMP` and `CMPI`.
+- **Word Size**: Instructions are packed into fixed 32-bit unsigned integers; arithmetic operations operate over 64-bit values with unsigned modulo wrapping.
+
+| Class | Mnemonics | Description |
+|---|---|---|
+| Register / Move | `LOAD Rd, imm`<br>`MOV Rd, Rs` | Load immediate integer into register; copy register contents |
+| Integer Arithmetic | `ADD Rd, Rs1, Rs2`<br>`SUB Rd, Rs1, Rs2`<br>`MUL Rd, Rs1, Rs2`<br>`DIV Rd, Rs1, Rs2` | 64-bit arithmetic with division-by-zero protection (returns 0) |
+| Immediate Arithmetic | `ADDI Rd, Rs1, imm`<br>`SHL Rd, Rs1, imm`<br>`SHR Rd, Rs1, imm` | Immediate addition, logical left shift, and logical right shift |
+| Bitwise Logic | `AND Rd, Rs1, Rs2`<br>`OR Rd, Rs1, Rs2`<br>`XOR Rd, Rs1, Rs2` | Bitwise conjunction, disjunction, and exclusive-or |
+| Memory Indirect | `LD Rd, Rs`<br>`ST Rd, Rs` | Load word from `mem[Rs]` into `Rd`; store word `Rs` into `mem[Rd]` |
+| Memory Absolute | `LDI Rd, addr`<br>`STI addr, Rs` | Direct addressing load from and store to absolute memory locations |
+| Stack Operations | `PUSH Rs`<br>`POP Rd` | Decrement `SP` by 8 and store; read from `mem[SP]` and increment `SP` |
+| Subroutines | `CALL target`<br>`RET` | Push return address (`PC + 1`) to stack and jump; pop target address from stack and return |
+| Comparisons | `CMP Rs1, Rs2`<br>`CMPI Rs1, imm` | Compare operands and set condition flags: `ZF = (op1 == op2)`, `SF = (op1 < op2)` |
+| Conditional Branches | `JE target`<br>`JNE target`<br>`JL target`<br>`JGE target` | Branch if equal (`ZF == 1`), not equal (`ZF == 0`), less (`SF == 1`), greater or equal (`SF == 0`) |
+| Unconditional Branches | `JMP target`<br>`JNZ Rs, target` | Unconditional jump to target address; jump if `Rs != 0` |
+| Control & Debug | `PRINT Rs`<br>`NOP`<br>`HALT` | Record register value to core output stream; cycle no-op; terminate core execution |
+
+---
 
 ### Instruction Encoding (32-bit)
 
-```
-R-type   [31:26 opcode] [25:21 rd] [20:16 rs1] [15:11 rs2] [10:0 unused]
-I-type   [31:26 opcode] [25:21 rd] [20:16 rs1] [15:0  imm16 (sign-extended)]
-J-type   [31:26 opcode] [20:0  target21]
-JNZ      [31:26 opcode] [20:16 rs1] [15:0 target16]
-```
-
-Encoding is handled by `pack_instruction()` in [`assembler.py`](assembler.py); decoding at runtime by `decode_instruction()` using bitwise masks.
-
-### 5-Stage Pipeline
+Instructions use fixed-width 32-bit fields packed and decoded via bitmasks in `assembler.py`:
 
 ```
-IF ──▶ IF/ID ──▶ ID ──▶ ID/EX ──▶ EX ──▶ EX/MEM ──▶ MEM ──▶ MEM/WB ──▶ WB
+R-Type    [31:26 opcode] [25:21 rd] [20:16 rs1] [15:11 rs2] [10:0 unused]
+I-Type    [31:26 opcode] [25:21 rd] [20:16 rs1] [15:0 imm16 (sign-extended)]
+J-Type    [31:26 opcode] [20:0 target21]
+JNZ-Type  [31:26 opcode] [20:16 rs1] [15:0 target16]
 ```
 
-Each stage reads its input pipeline register and writes the *next* pipeline register; all four registers are committed simultaneously at the end of `Core.step()`.
+Immediate values in I-type formats are sign-extended from 16 bits to 64 bits upon decoding.
 
-| Hazard | Detection point | Mitigation |
+---
+
+### 5-Stage In-Order Pipeline
+
+The in-order core (`cpu_core.py`) models classic RISC instruction flow across five synchronous stages:
+
+```
+[ IF ] ---> (IF/ID) ---> [ ID ] ---> (ID/EX) ---> [ EX ] ---> (EX/MEM) ---> [ MEM ] ---> (MEM/WB) ---> [ WB ]
+```
+
+Each stage reads from its inbound pipeline register and computes the values for the next register. At the end of `Core.step()`, all pipeline registers update simultaneously to represent a single clock edge.
+
+#### Hazard Handling and Bypassing
+
+- **ALU Data Hazards (RAW)**: Full forwarding logic checks destinations in `EX/MEM` and `MEM/WB` against source registers `rs1` and `rs2` in the `ID/EX` latch. When a dependency is detected, values are bypassed directly into ALU inputs, eliminating stalls.
+- **Load-Use Hazards**: If an instruction in `ID` depends on a destination loaded by a memory read instruction currently in `EX` (`id_ex.is_mem_read`), bypassing is impossible because the memory value is not yet available. The hazard unit handles this by:
+  1. Freezing the `IF/ID` pipeline register.
+  2. Freezing the program counter (`self.pc`).
+  3. Inserting a bubble (`None`) into `id_ex`.
+  This introduces exactly one stall cycle, after which the loaded value is forwarded from `MEM/WB`.
+- **Control Hazards**: Handled via the branch prediction unit. If a branch misprediction is detected upon execution in `EX`, both `IF/ID` and `ID/EX` registers are flushed (a 2-cycle branch penalty), and the PC redirects to the resolved address.
+
+---
+
+### Branch Prediction Unit
+
+To mitigate branch penalties on loop-heavy workloads, `cpu_core.py` incorporates a dynamic **2-bit saturating counter branch predictor** coupled with a **Branch Target Buffer (BTB)**:
+
+- **State Machine**: 
+  - `00`: Strongly Not Taken
+  - `01`: Weakly Not Taken
+  - `10`: Weakly Taken
+  - `11`: Strongly Taken
+- **BTB**: 64-entry cache mapping branch instruction PCs to predicted target addresses.
+- **Operation**:
+  - In `IF`, the branch instruction index indexes into the Pattern History Table (PHT). If the counter state is `>= 2` and the target is cached in the BTB, execution speculatively redirects to the target.
+  - In `EX`, the actual branch outcome is evaluated. The 2-bit counter saturates toward the outcome, and the BTB updates with the observed target. On misprediction, pipeline registers are flushed and the correct target is loaded.
+- **Impact**: Reduces taken-loop branch penalties from 2 cycles per iteration to 0 cycles during steady-state loop execution, yielding ~90% accuracy on structured iterative benchmarks.
+
+---
+
+### Out-of-Order Execution Engine (Tomasulo + ROB)
+
+The `ooo_core.py` module provides an alternative execution engine implementing dynamic scheduling via Tomasulo's algorithm with a Reorder Buffer for precise interrupts and in-order retirement:
+
+```
+                      +-------------------+
+                      | Instruction Fetch |
+                      +---------+---------+
+                                |
+                      +---------v---------+
+                      | In-Order Dispatch | <---> Register Alias Table (RAT)
+                      +----+---------+----+
+                           |         |
+              +------------+         +------------+
+              |                                   |
+    +---------v----------+             +----------v---------+
+    | Reservation        |             | Circular           |
+    | Stations (RS)      |             | Reorder Buffer     |
+    | ALU (4) / MEM (4)  |             | (ROB - 16 entries) |
+    +---------+----------+             +----------+---------+
+              |                                   |
+    +---------v----------+                        |
+    | Execution Units    |                        |
+    | Out-of-Order Issue |                        |
+    +---------+----------+                        |
+              |                                   |
+    +---------v-----------------------------------v---------+
+    | Common Data Bus (CDB) Result Broadcast                |
+    +-----------------------------+-------------------------+
+                                  |
+                      +-----------v-----------+
+                      | In-Order Retirement   | ---> Architectural
+                      | & Store Commit        |      Register File (ARF)
+                      +-----------------------+
+```
+
+1. **In-Order Dispatch & Register Renaming**:
+   - The Register Alias Table (RAT) maps each architectural register (`R0`–`R31`) to the in-flight ROB tag producing its next value.
+   - Dispatch renames register operands to ROB tags, completely eliminating Write-After-Write (WAW) and Write-After-Read (WAR) hazards.
+2. **Reservation Stations**:
+   - 4 ALU stations, 4 Memory stations, and 2 Branch stations.
+   - Instructions wait in reservation stations until all dependent operand tags are resolved on the Common Data Bus.
+3. **Out-of-Order Execution**:
+   - Once all operands are ready, execution begins independently of program order. Multi-cycle operations fire as functional units become free.
+4. **Common Data Bus (CDB)**:
+   - When an operation completes, its ROB tag and computed result broadcast across all reservation stations and the ROB. Waiting stations capture the broadcast value.
+5. **Precise In-Order Retirement (ROB)**:
+   - A 16-slot circular Reorder Buffer ensures instructions commit to the Architectural Register File (ARF) strictly in program order.
+   - Memory store instructions update the cache and main memory only at the head of the ROB upon retirement, preventing speculative memory corruption.
+   - Store-to-load forwarding allows speculative loads to read uncommitted store values when addresses match.
+
+---
+
+### Cache Hierarchy and 5 Flow Topologies
+
+The memory subsystem (`cache.py`) implements a three-level hierarchy using set-associative caches with write-through policy:
+
+- **L1 Cache**: 1 KB, 2-way set-associative, 16-byte line size, 1-cycle hit latency (private per core).
+- **L2 Cache**: 4 KB, 4-way set-associative, 16-byte line size, 10-cycle hit latency (shared).
+- **L3 Cache**: 16 KB, 8-way set-associative, 16-byte line size, 20-cycle hit latency (shared).
+- **Main Memory**: 64 KB address space, 50-cycle miss penalty.
+
+The simulator provides five selectable topological lookup flows via `--cache-mode`:
+
+```
+Mode 1: L1 ---> L2 ---> Main Memory (Sequential 2-level)
+
+Mode 2: L1 ---> L2 ---> L3 ---> Main Memory (Sequential 3-level)
+
+Mode 3: L1 ---+---> L2 ---+---> Main Memory (Parallel L2 & L3)
+              +---> L3 ---+
+
+Mode 4: +---> L1 ---+
+        +---> L3 ---+---> L2 ---> Main Memory (Parallel L1 & L3 into L2)
+
+Mode 5: +---> L1 ---+
+        +---> L2 ---+---> Main Memory (All Caches in Parallel)
+        +---> L3 ---+
+```
+
+| Mode | Topology | Operational Behavior |
 |---|---|---|
-| **Load-use RAW** | ID stage checks `id_ex.is_mem_read` and `id_ex.rd ∈ {rs1, rs2}` | 1-cycle bubble inserted; IF/ID frozen |
-| **ALU RAW** | EX forwarding unit checks EX/MEM and MEM/WB | Value bypassed into EX inputs; no stall |
-| **Control (branch)** | EX stage resolves taken/not-taken | IF and ID flushed (2-cycle penalty) |
+| **1** | `L1 -> L2 -> Mem` | Standard sequential two-level cache. L1 miss accesses L2; L2 miss accesses main memory. |
+| **2** | `L1 -> L2 -> L3 -> Mem` | Traditional sequential three-level hierarchy with progressive latency filtering. |
+| **3** | `L1 -> (L2 \|\| L3) -> Mem` | On L1 miss, L2 and L3 banks are probed simultaneously, trading bus power for lower miss latency. |
+| **4** | `(L1 \|\| L3) -> L2 -> Mem` | Core probes L1 and L3 concurrently; on double miss, falls back to L2 and memory. |
+| **5** | `(L1 \|\| L2 \|\| L3) -> Mem` | Full parallel broadcast probing L1, L2, and L3 concurrently; if all miss, fetches from main memory. |
 
-### Cache Hierarchy & Flow Modes
+Average Memory Access Time (AMAT) is tracked both empirically (`total_read_latency / total_reads`) and analytically:
 
-The simulator supports **5 configurable cache flow topologies** via `--cache-mode`:
+$$\text{AMAT} = t_{\text{L1}} + m_{\text{L1}} \times (t_{\text{L2}} + m_{\text{L2}} \times (t_{\text{L3}} + m_{\text{L3}} \times t_{\text{mem}}))$$
 
-```
-Mode 1: L1 ──▶ L2 ──▶ Main Memory (Sequential 2-level)
+---
 
-Mode 2: L1 ──▶ L2 ──▶ L3 ──▶ Main Memory (Sequential 3-level)
+### Scheduler Concurrency Models
 
-Mode 3: L1 ──┬──▶ L2 ──┬──▶ Main Memory (Parallel L2 & L3)
-             └──▶ L3 ──┘
+Multi-core execution (`scheduler.py`) supports two distinct operational modes:
 
-Mode 4: ┌──▶ L1 ──┐
-        └──▶ L3 ──┴──▶ L2 ──▶ Main Memory (Parallel L1 & L3 into L2)
+1. **Threaded (`--mode threaded`)**:
+   - Each of the 10 cores runs on a `threading.Thread`.
+   - Cores physically share cache instances (`shared_l2`, `shared_l3`) and memory dictionaries in process space.
+   - Execution is subject to Python's Global Interpreter Lock (GIL), simulating concurrent execution interleaved by thread switches.
+2. **Multiprocess (`--mode multiprocess`)**:
+   - Each core runs inside an independent OS process via `multiprocessing.Process`.
+   - Bypasses the GIL, achieving true parallelism across host CPU cores.
+   - Core metrics and memory traffic are serialized back to the parent coordinator over an inter-process `Queue`.
 
-Mode 5: ┌──▶ L1 ──┐
-        ├──▶ L2 ──┼──▶ Main Memory (All Caches in Parallel)
-        └──▶ L3 ──┘
-```
+---
 
-| Mode | Topology | Flow Description |
-|---|---|---|
-| **1** | `L1 -> L2 -> Mem` | Sequential 2-level: L1 miss probes L2; L2 miss fetches from Main Memory. |
-| **2** | `L1 -> L2 -> L3 -> Mem` | Sequential 3-level: L1 miss probes L2; L2 miss probes L3; L3 miss fetches from Main Memory. |
-| **3** | `L1 -> (L2 \|\| L3) -> Mem` | L1 leads to parallel L2/L3: on L1 miss, L2 & L3 are probed simultaneously; if both miss, fetches from Main Memory. |
-| **4** | `(L1 \|\| L3) -> L2 -> Mem` | Parallel L1 & L3 first level: Core probes L1 & L3 simultaneously; if both miss, probes L2, then Main Memory. |
-| **5** | `(L1 \|\| L2 \|\| L3) -> Mem` | Full parallel broadcast: Core probes L1, L2, & L3 simultaneously; if all miss, fetches from Main Memory. |
+## Design Space Exploration and Pareto Frontier
 
-#### Cache Level Specifications
+The module `design_explorer.py` automates multi-dimensional hardware design sweeps across L1, L2, and L3 cache configurations.
 
-| Level | Size | Associativity | Line size | Hit time | Scope |
-|---|---|---|---|---|---|
-| **L1** | 1 KB | 2-way set-associative | 16 B | 1 cycle | Private per core |
-| **L2** | 4 KB | 4-way set-associative | 16 B | 10 cycles | Shared across all cores |
-| **L3** | 16 KB | 8-way set-associative | 16 B | 20 cycles | Shared across all cores |
-| **Main memory** | 64 KB (dict) | — | — | 50-cycle penalty | Global |
+### Physical Silicon Area Cost Model
 
-Write policy: **write-through** — stores always update `main_memory` and allocate/update active cache lines.
-AMAT is tracked both empirically (`total_read_latency / total_reads`) and reported with component hit rates per cache level.
+To evaluate area versus performance trade-offs, the explorer computes cache silicon footprint in **kilo-Gate Equivalents (kGE)** using an analytical SRAM bit-cell and tag array model:
 
-### Scheduler Modes
+- **Sets per cache**:
 
-| Mode | Mechanism | Notes |
-|---|---|---|
-| `threaded` | `threading.Thread` per core | Shared memory; L2 and main memory truly shared; GIL-bound |
-| `multiprocess` | `multiprocessing.Process` per core | Isolated address spaces; L1/L2 stats serialised back to parent via `Queue` |
+$$\text{Sets} = \max\left(1, \frac{\text{Size}}{\text{LineSize} \times \text{Associativity}}\right)$$
+
+- **Tag bits per block**:
+
+$$\text{TagBits} = \text{AddrBits} - \lceil\log_2(\text{Sets})\rceil - \lceil\log_2(\text{LineSize})\rceil + 2 \quad (\text{valid} + \text{dirty})$$
+
+- **Data bits per block**: $\text{LineSize} \times 8 = 128 \text{ bits}$
+- **Associativity overhead**: Comparator and multiplexer routing scales with $\left(1 + 0.08 \times \log_2(\text{Assoc})\right)$
+- **Total system area**:
+
+$$\text{Area} = \frac{1.5 \times \text{TotalBits} \times \text{AssocOverhead}}{1000} \quad (\text{assuming } 1 \text{ SRAM cell} \approx 1.5 \text{ Gate Equivalents})$$
+
+$$\text{System Area} = (10 \times \text{Area}_{\text{L1}}) + \text{Area}_{\text{L2}} + \text{Area}_{\text{L3}}$$
+
+### Pareto Optimal Results
+
+Sweeping 36 cache configurations across capacity (L1: 512B–2KB, L2: 2KB–8KB, L3: 8KB–32KB) reveals a non-convex Pareto frontier isolating two sweet spots:
+
+| Design Point | L1 Config | L2 Config | L3 Config | Silicon Area | AMAT | Aggregate CPI | Characteristic |
+|---|---|---|---|---|---|---|---|
+| **Design #1** | 512 B, 2-way | 2 KB, 2-way | 8 KB, 4-way | **289.98 kGE** | 2.1523 cyc | 1.4172 | **Minimum Silicon Area** |
+| **Design #2** | 512 B, 2-way | 2 KB, 2-way | 16 KB, 8-way | **392.98 kGE** | 2.1444 cyc | 1.4168 | **Optimal Low Latency** |
+
+Scaling L3 beyond 16 KB in this workload introduces diminishing returns: silicon area expands by >120 kGE for less than a 0.005-cycle improvement in AMAT.
 
 ---
 
@@ -188,15 +334,27 @@ AMAT is tracked both empirically (`total_read_latency / total_reads`) and report
 
 ```
 pipelined-cpu-sim/
-├── config.json          # Hardware parameters (cores, cache sizes, latencies)
-├── assembler.py         # 2-pass assembler + 32-bit pack/decode helpers
-├── cache.py             # BaseCache, MemoryHierarchy (L1 private + L2 shared)
-├── cpu_core.py          # Core: 5-stage pipeline, forwarding, hazards, flags
-├── demo_programs.py     # Benchmarks: recursive Fibonacci, bubble sort, string reverse
-├── scheduler.py         # ThreadedScheduler, MultiprocessScheduler
-├── performance.py       # gather_metrics(), print_report() — CPI, AMAT, per-core
-├── main.py              # CLI entry point: build cores, run, report
-└── test_suite.py        # 7 regression tests (ALU, memory, stack, branches, pipeline)
+├── config.json                 # Hardware architectural parameters (latencies, sizes)
+├── assembler.py                # 2-pass assembler and 32-bit bitmask pack/decode helpers
+├── cpu_core.py                 # 5-stage in-order pipeline, hazard detection, forwarding, 2-bit BTB
+├── ooo_core.py                 # Tomasulo out-of-order execution core (ROB, RAT, RS, CDB)
+├── cache.py                    # Multi-mode cache hierarchy (5 topological flow modes)
+├── scheduler.py                # Threaded and Multiprocessing multi-core schedulers
+├── demo_programs.py            # Heterogeneous benchmark generator (Fibonacci, Sort, String Reverse)
+├── performance.py              # Metrics collector (CPI, stalls, branch accuracy, AMAT)
+├── design_explorer.py          # 36-point SRAM area model sweep and Pareto frontier generator
+├── benchmark_l3.py             # L3 cache sensitivity benchmarker across capacity and associativity
+├── test_suite.py               # 15-test regression verification suite
+├── main.py                     # Primary CLI entry point
+├── cache_design_space.csv      # Tabular output of all 36 evaluated cache configurations
+├── cache_design_pareto.html    # Interactive SVG Pareto frontier chart
+├── hpc_architecture_diagram.html # Interactive system micro-architecture schematic
+├── reports/                    # Academic conference papers & research documentation
+│   ├── final_report.pdf        # Compiled conference paper
+│   ├── final_report.tex        # Springer LNCS paper source
+│   ├── ieee_report.tex         # IEEE Transactions formatted paper source
+│   └── springer_report_draft.tex
+└── LICENSE                     # MIT License
 ```
 
 ---
@@ -205,46 +363,28 @@ pipelined-cpu-sim/
 
 ### Requirements
 
-- **Python 3.10+** (uses `match`-style structural patterns internally; no third-party packages required)
+- **Python 3.10+** (uses modern typing and structural pattern matching features).
+- No external Python libraries or third-party packages are required.
 
 ```bash
 python3 --version
 ```
 
-### Run
+### Quickstart
+
+Clone the repository and run the default demo (10 cores, 5-stage in-order pipeline, sequential Mode 1 cache):
 
 ```bash
-cd pipelined-cpu-sim
+git clone https://github.com/sabhyatadas/pipelined_cpu_sim.git
+cd pipelined_cpu_sim
 
-# Default: 5-stage pipeline, threaded scheduler, Mode 1 (L1 -> L2 -> Mem)
+# Run default in-order pipeline demo
 python3 main.py
-
-# Select Execution Engine: In-Order 5-Stage vs. Out-of-Order (Tomasulo + ROB)
-python3 main.py --engine ooo       # Run 10 cores on Out-of-Order execution core!
-python3 main.py --engine inorder   # Run 10 cores on 5-stage in-order pipeline
-
-# Toggle Branch Predictor
-python3 main.py --no-branch-predictor  # Disable 2-bit counter (baseline flush)
-
-# Select Cache Flow Modes (1 to 5)
-python3 main.py --cache-mode 1    # L1 -> L2 -> Mem (Sequential 2-level)
-python3 main.py --cache-mode 2    # L1 -> L2 -> L3 -> Mem (Sequential 3-level)
-python3 main.py --cache-mode 3    # L1 -> (L2 || L3) -> Mem (Parallel L2 & L3)
-python3 main.py --cache-mode 4    # (L1 || L3) -> L2 -> Mem (Parallel L1 & L3)
-python3 main.py --cache-mode 5    # (L1 || L2 || L3) -> Mem (All Parallel)
-
-# Run L3 Sensitivity Benchmark
-python3 main.py --benchmark-l3
-# or directly:
-python3 benchmark_l3.py --workload mixed
-
-# Run Cache Design Space Explorer (Pareto Frontier)
-python3 main.py --explore-cache
-# or directly:
-python3 design_explorer.py
 ```
 
-### Run Tests
+### Running the Regression Test Suite
+
+Execute all 15 automated unit and regression tests:
 
 ```bash
 python3 test_suite.py
@@ -254,142 +394,222 @@ python3 main.py --test
 
 Expected output:
 ```
-✓ basic ALU
-✓ memory LD/ST (stalls=2)
-✓ stack + subroutines
-✓ flags + signed branch JL
-✓ ALU forwarding (stalls=0)
-✓ load-use stall (stalls=1)
-✓ realistic CPI (1.498 over 201 instrs)
-✓ Cache Mode 1 (L1->L2->Mem, AMAT=21.00 cycles)
-✓ Cache Mode 2 (L1->L2->L3->Mem, AMAT=27.67 cycles)
-✓ Cache Mode 3 (L1->[L2||L3]->Mem, AMAT=24.33 cycles)
-✓ Cache Mode 4 ([L1||L3]->L2->Mem, AMAT=27.33 cycles)
-✓ Cache Mode 5 ([L1||L2||L3]->Mem, AMAT=24.00 cycles)
+[PASS] basic ALU
+[PASS] memory LD/ST (stalls=2)
+[PASS] stack + subroutines
+[PASS] flags + signed branch JL
+[PASS] ALU forwarding (stalls=0)
+[PASS] load-use stall (stalls=1)
+[PASS] realistic CPI (1.040 over 201 instrs)
+[PASS] 2-bit branch predictor accuracy (89.5%)
+[PASS] Cache Mode 1 (L1->L2->Mem, AMAT=21.00 cycles)
+[PASS] Cache Mode 2 (L1->L2->L3->Mem, AMAT=27.67 cycles)
+[PASS] Cache Mode 3 (L1->[L2||L3]->Mem, AMAT=24.33 cycles)
+[PASS] Cache Mode 4 ([L1||L3]->L2->Mem, AMAT=27.33 cycles)
+[PASS] Cache Mode 5 ([L1||L2||L3]->Mem, AMAT=24.00 cycles)
+[PASS] OoO reordering (ooo_issues=3)
+[PASS] OoO store-to-load forwarding
 
-12/12 tests passed
+15/15 tests passed
 ```
 
-### Configuration
+### CLI Flags Reference
 
-All hardware parameters live in [`config.json`](config.json):
+```bash
+# Execution Engine Selection
+python3 main.py --engine inorder          # 5-stage in-order pipeline (default)
+python3 main.py --engine ooo              # Tomasulo out-of-order execution core with ROB
+
+# Branch Prediction Toggle
+python3 main.py --no-branch-predictor     # Disable 2-bit predictor (flushes on every taken branch)
+
+# Cache Flow Topologies (Modes 1 to 5)
+python3 main.py --cache-mode 1            # Sequential 2-level: L1 -> L2 -> Mem
+python3 main.py --cache-mode 2            # Sequential 3-level: L1 -> L2 -> L3 -> Mem
+python3 main.py --cache-mode 3            # Parallel L2/L3: L1 -> (L2 || L3) -> Mem
+python3 main.py --cache-mode 4            # Parallel L1/L3: (L1 || L3) -> L2 -> Mem
+python3 main.py --cache-mode 5            # All Parallel: (L1 || L2 || L3) -> Mem
+
+# Scheduler Concurrency Mode
+python3 main.py --mode threaded           # Python threading with shared memory
+python3 main.py --mode multiprocess       # OS multiprocessing (bypasses GIL)
+
+# Sensitivity Benchmarks & Design Space Exploration
+python3 main.py --benchmark-l3            # Run L3 capacity & associativity sweeps
+python3 main.py --explore-cache           # Run 36-point Pareto frontier cache explorer
+```
+
+### Hardware Configuration
+
+All hardware parameters are configurable via `config.json`:
 
 ```json
 {
-  "num_cores":          10,
-  "register_bits":      64,
-  "num_registers":      32,
-  "cache_size":         1024,
-  "cache_line_size":    16,
+  "num_cores": 10,
+  "register_bits": 64,
+  "num_registers": 32,
+  "cache_size": 1024,
+  "cache_line_size": 16,
   "cache_associativity": 2,
-  "l1_hit_time":        1,
-  "l2_size":            4096,
-  "l2_line_size":       16,
-  "l2_associativity":   4,
-  "l2_hit_time":        10,
-  "mem_penalty":        50,
-  "memory_size":        65536,
-  "pipeline_stages":    5,
-  "max_cycles":         50000,
-  "scheduler_mode":     "threaded"
+  "l1_hit_time": 1,
+  "l2_size": 4096,
+  "l2_line_size": 16,
+  "l2_associativity": 4,
+  "l2_hit_time": 10,
+  "l3_size": 16384,
+  "l3_line_size": 16,
+  "l3_associativity": 8,
+  "l3_hit_time": 20,
+  "mem_penalty": 50,
+  "memory_size": 65536,
+  "pipeline_stages": 5,
+  "max_cycles": 50000,
+  "scheduler_mode": "threaded",
+  "cache_mode": 1,
+  "branch_predictor": true
 }
 ```
 
-Change `scheduler_mode` here to set the default without passing `--mode`.
+---
+
+## Workload Benchmarks
+
+During multi-core execution, three benchmark programs are assembled and distributed across the 10 cores (`core_id % 3`):
+
+1. **Recursive Fibonacci (`core_id % 3 == 0`)**:
+   - Computes `fib(n)` recursively via deep call stacks.
+   - Heavily stresses subroutine mechanics (`CALL`, `RET`), stack pointer updates (`PUSH`, `POP`), comparisons (`CMPI`), and branch resolution.
+2. **In-Memory Bubble Sort (`core_id % 3 == 1`)**:
+   - Sorts 4 words in memory using outer and inner comparison loops.
+   - Generates high memory bus traffic, exercising `LDI`, `STI`, and load-use hazard stall handling.
+3. **Stack-Based String Reversal (`core_id % 3 == 2`)**:
+   - Pushes ASCII byte sequences onto the core stack and pops them back in reverse order.
+   - Exercises pipeline forwarding paths and consecutive memory-to-ALU dependencies.
 
 ---
 
-## Sample Output
+## Sample Execution Outputs
+
+### In-Order 5-Stage Pipeline (`--engine inorder`)
 
 ```
->>> Starting 10-core 64-bit CPU simulator (mode=threaded) <<<
+>>> Starting 10-core 64-bit CPU simulator <<<
+    Engine     : INORDER (5-Stage Pipeline)
+    Scheduler  : threaded
+    Cache Flow : Mode [1] L1 -> L2 -> Main Memory (Sequential 2-Level)
+    Branch Pred: 2-bit Saturating Counter + BTB
 
 Core  0 output: [5]
-Core  1 output: [17, 42, 56, 89]
-Core  2 output: [37, 85, 80, 33]
-Core  3 output: [5]
-Core  4 output: [57, 31, 93, 24]
-Core  5 output: [37, 85, 80, 33]
-Core  6 output: [5]
-Core  7 output: [71, 20, 44, 68]
-Core  8 output: [85, 37, 33, 80]
+Core  1 output: [8, 28, 30, 49]
+Core  2 output: [35, 82, 77, 67]
+...
 Core  9 output: [5]
 
-=================================================================
-  HIGH-PERFORMANCE CPU SIMULATOR – ARCHITECTURE REPORT
-=================================================================
-  Critical-path cycles  : 3241
-  Total instructions    : 2093
-  Aggregate CPI         : 1.5474
+====================================================================
+  HIGH-PERFORMANCE CPU SIMULATOR - ARCHITECTURE REPORT
+====================================================================
+  Critical-path cycles  : 205
+  Total instructions    : 897
+  Aggregate CPI         : 1.4181
   Pipeline Stalls       : 103
-  Branch Flushes        : 174
------------------------------------------------------------------
-  2-LEVEL CACHE HIERARCHY & AMAT METRICS:
-  L1 Cache (Private)    : Hits=1847, Misses=163, Hit Rate=91.86%
-  L2 Cache (Shared)     : Hits=135,  Misses=28,  Hit Rate=82.82%
-  AMAT                  : 2.5016 cycles
------------------------------------------------------------------
+  Branch Flushes        : 116
+  Branch Predictor (2-bit): Accuracy=56.06% (Hits=148, Mispredicts=116)
+--------------------------------------------------------------------
+  CACHE HIERARCHY & AMAT METRICS:
+  Flow Mode [1]: L1 -> L2 -> Main Memory (Sequential 2-Level)
+    L1 ---> L2 ---> Main Memory
+  L1 Cache (Private)    : Hits=1358  Misses=123   Hit Rate=91.69%
+  L2 Cache (Shared)     : Hits=246   Misses=50    Hit Rate=83.11%
+  AMAT                  : 2.0024 cycles
+--------------------------------------------------------------------
   Per-core breakdown (sorted by instructions):
-    Core  1 | cycles= 678 | instr= 347 | CPI=1.9539 | stalls=18 | flushes=27
-    Core  4 | cycles= 621 | instr= 313 | CPI=1.9840 | stalls=16 | flushes=24
-    ...
-    Core  0 | cycles= 158 | instr= 117 | CPI=1.3504 | stalls= 8 | flushes=34
-=================================================================
+    Core  0 | cycles=  205 | instr=  146 | CPI=1.4041 | stalls= 7 | flushes=24
+    Core  1 | cycles=  103 | instr=   74 | CPI=1.3919 | stalls=13 | flushes= 6
+    Core  2 | cycles=   49 | instr=   33 | CPI=1.4848 | stalls=12 | flushes= 0
+====================================================================
 ```
 
+### Out-of-Order Execution Core (`--engine ooo`)
+
+```
+>>> Starting 10-core 64-bit CPU simulator <<<
+    Engine     : OOO (Tomasulo OoO + ROB)
+    Scheduler  : threaded
+    Cache Flow : Mode [1] L1 -> L2 -> Main Memory (Sequential 2-Level)
+
+====================================================================
+  HIGH-PERFORMANCE CPU SIMULATOR - ARCHITECTURE REPORT
+====================================================================
+  Critical-path cycles  : 193
+  Total instructions    : 897
+  Aggregate CPI         : 1.3946
+  Pipeline Stalls       : 78
+  Branch Flushes        : 54
+--------------------------------------------------------------------
+  CACHE HIERARCHY & AMAT METRICS:
+  L1 Cache (Private)    : Hits=1470  Misses=127   Hit Rate=92.05%
+  L2 Cache (Shared)     : Hits=262   Misses=54    Hit Rate=82.91%
+  AMAT                  : 1.9318 cycles
+====================================================================
+```
+
+Notice that dynamic out-of-order scheduling achieves higher functional unit utilization, reducing critical-path cycles from 205 to 193 and aggregate CPI from 1.4181 to 1.3946 on the same workload mix.
+
 ---
 
-## Benchmarks
+## Verification Coverage
 
-Three benchmark programs are assembled and distributed across the 10 cores by `core_id % 3`:
+The automated test suite in `test_suite.py` exercises every critical corner case of the micro-architecture:
 
-### Recursive Fibonacci (`core_id % 3 == 0`)
-Computes `fib(n)` recursively using the call stack. Exercises `CALL`, `RET`, `PUSH`, `POP`, `CMPI`, `JL`, `JE`, and `ADD`. Produces high branch-flush rates.
-
-### In-memory Bubble Sort (`core_id % 3 == 1`)
-Sorts 4 elements in main memory over 3 passes using `LDI`/`STI`, `CMP`, `JL`, and `JNZ`. Produces load-use stalls and realistic cache traffic.
-
-### Stack-based String Reverse (`core_id % 3 == 2`)
-Stores 4 ASCII values to memory, pushes them onto the stack in order, pops them in reverse, and writes them back. Exercises `PUSH`/`POP`, `LDI`/`STI`, and forwarding paths.
+1. `test_basic_alu`: Arithmetic and immediate operation correctness.
+2. `test_memory_ld_st`: Direct and indirect load/store sequences and hazard detection.
+3. `test_stack_and_subroutines`: Subroutine stack frames (`CALL`/`RET`), SP tracking.
+4. `test_flags_and_branches`: Flag setting (`ZF`/`SF`) and signed conditional branching (`JL`/`JE`).
+5. `test_forwarding_removes_alu_stall`: Confirms RAW back-to-back ALU instructions complete with 0 stalls.
+6. `test_load_use_stalls_exactly_once`: Confirms load-to-use RAW dependencies inject exactly one bubble.
+7. `test_pipeline_cpi_is_realistic`: Asserts CPI falls within the realistic physical bounds `(1.0, 2.0)` over 200+ instructions.
+8. `test_branch_predictor_accuracy`: Verifies 2-bit bimodal predictor achieves `>= 80%` accuracy on loop branches.
+9. `test_cache_mode_1_sequential_l1_l2`: Two-level sequential memory routing verification.
+10. `test_cache_mode_2_sequential_l1_l2_l3`: Three-level sequential hierarchy routing verification.
+11. `test_cache_mode_3_parallel_l2_l3`: Concurrent L2 and L3 probe verification.
+12. `test_cache_mode_4_parallel_l1_l3`: Concurrent L1 and L3 probe verification.
+13. `test_cache_mode_5_all_parallel`: Concurrent three-level broadcast verification.
+14. `test_ooo_arithmetic_and_reordering`: Validates Tomasulo out-of-order instruction issue with arithmetic reordering.
+15. `test_ooo_store_to_load_forwarding`: Verifies uncommitted store buffer forwarding to dependent loads.
 
 ---
 
-## Performance Metrics Explained
+## Technical Reports
 
-| Metric | Definition |
-|---|---|
-| **Critical-path cycles** | `max(core.cycles)` — the wall-clock cycle count (slowest core) |
-| **Aggregate CPI** | `Σ(core.cycles) / Σ(core.instructions)` across all cores |
-| **Pipeline stalls** | Load-use bubbles inserted (1 cycle each) |
-| **Branch flushes** | Taken-branch flush events (2 pipeline stages cleared each time) |
-| **L1 hit rate** | `l1_hits / (l1_hits + l1_misses)` aggregated across all private L1s |
-| **L2 hit rate** | `l2_hits / (l2_hits + l2_misses)` on the shared L2 |
-| **AMAT** | `t_L1 + m_L1 × (t_L2 + m_L2 × t_mem)` in cycles |
+The `reports/` directory contains academic conference paper drafts detailing the simulator's theoretical formulation, evaluation methodology, and architectural findings:
+
+- `reports/final_report.pdf`: Complete compiled academic report with performance plots and system diagrams.
+- `reports/ieee_report.tex`: IEEE Transactions on Computer Architecture submission draft.
+- `reports/springer_report_draft.tex`: Springer LNCS (Lecture Notes in Computer Science) proceedings draft.
 
 ---
 
 ## Roadmap
 
-### ✅ Pipeline & ISA
-- [x] Branch predictor (2-bit saturating counter + BTB) to reduce flush rate
-- [x] Out-of-order execution skeleton (reorder buffer + reservation stations + CDB)
-- [ ] ELF-like binary loader so external programs can be run without recompiling
-- [ ] Web-based pipeline visualiser (step-through mode)
+### Pipeline and ISA
+- [x] Dynamic 2-bit saturating counter branch predictor with BTB
+- [x] Out-of-order execution engine (Tomasulo algorithm, ROB, RAT, RS, CDB)
+- [ ] ELF binary loader to execute compiled binaries without source assembly
+- [ ] Interactive step-through web visualizer for instruction latch inspection
 
-### 🧠 Cache & Memory Hierarchies
-- [x] **L3 cache layer** — Shared L3 (16 KB, 8-way) with 5 configurable topology modes and AMAT tracking
-- [x] **L3 sensitivity benchmarker** — Benchmark how L3 size/associativity affects hit rates and CPI across workloads (`benchmark_l3.py`)
-- [x] **Cache hierarchy design explorer** — Sweep L1/L2/L3 size configurations programmatically and plot the Pareto frontier of AMAT vs. silicon area cost (`design_explorer.py`)
-- [ ] Cache coherence protocol (MESI) for the shared L2/L3 in multicore mode
+### Cache and Memory Systems
+- [x] Shared L3 cache bank with 5 configurable topology modes
+- [x] L3 sensitivity benchmarker across capacity and associativity
+- [x] Cache hierarchy design space explorer with SRAM area model (kGE) and Pareto frontier extraction
+- [ ] Multi-core cache coherence protocol (MESI/MOESI) with bus snooping
 
-### ⚡ GPU & Systolic Architecture
-- [ ] **Systolic array matrix multiplier** — Model an N×N systolic array (as used in Google TPUs and NVIDIA tensor cores) where each PE does a MAC every cycle; data flows in a wave across the array with no global interconnect; simulate the dataflow schedule (weight-stationary vs. output-stationary) and report utilisation and effective FLOP/s
-- [ ] **GPU architecture simulator** — Extend the multi-core model into a SIMT (Single Instruction Multiple Threads) GPU: warp scheduler, warp-level divergence handling, shared memory scratchpad per SM, and a global memory coalescing model; compare throughput vs. the CPU pipeline on the matrix multiply benchmark
+### Accelerators and Concurrency
+- [ ] Systolic array matrix multiplication coprocessor (weight-stationary dataflow)
+- [ ] SIMT GPU warp scheduler model with thread divergence handling
+- [ ] Reinforcement learning cache arbitration policy for skewed multicore workloads
 
-### 🤖 RL-Driven Cache Scheduler
-- [ ] **Reinforcement Learning cache arbitration agent** — Replace the fixed round-robin L2 access order with a tabular Q-learning agent (pure Python, no ML libraries):
-  - **State**: per-core stall count, L1 miss rate, and pipeline occupancy sampled each scheduling quantum
-  - **Action**: which core gets L2 priority this quantum (discrete, one-hot over 10 cores)
-  - **Reward**: negative of total pipeline stalls incurred during the quantum (fewer stalls = higher reward)
-  - **Learning**: ε-greedy exploration decaying over training episodes; Q-table updated with `Q(s,a) ← Q(s,a) + α(r + γ·max Q(s',·) − Q(s,a))`
-  - **Deliverable**: side-by-side graph — Round-Robin vs. RL agent — plotting total cycles to completion on skewed workloads (one memory-heavy core + nine compute-heavy cores); expect the RL agent to converge on a policy that drains the bottlenecked core's miss queue first, reducing overall wall-clock cycles
+---
+
+## License
+
+This project is open-source and released under the [MIT License](LICENSE).

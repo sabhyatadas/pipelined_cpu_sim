@@ -1,32 +1,35 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
+  <title>10-Core 64-bit HPC Architecture Simulator — System Micro-Architecture</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     * { box-sizing: border-box; }
+    body { background-color: #0b1120; color: #f8fafc; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
     svg text { user-select: none; }
 
     .node-box {
-      transition: filter 0.15s ease, transform 0.15s ease;
+      transition: filter 0.18s ease, transform 0.18s ease;
       cursor: pointer;
     }
-    .node-box:hover { filter: brightness(1.18); transform: scale(1.015); transform-origin: center; }
+    .node-box:hover { filter: brightness(1.22); transform: scale(1.018); transform-origin: center; }
 
     .tooltip {
       position: fixed;
-      background: var(--card);
-      color: var(--foreground);
-      border: 1px solid var(--border);
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #334155;
       border-radius: 8px;
       padding: 10px 14px;
-      font-size: 13px;
-      max-width: 280px;
+      font-size: 12px;
+      max-width: 320px;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.18s ease;
       z-index: 9999;
       line-height: 1.5;
-      box-shadow: 0 4px 18px rgba(0,0,0,0.18);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
     }
     .tooltip.visible { opacity: 1; }
 
@@ -34,7 +37,7 @@
       display: inline-block;
       width: 12px; height: 12px;
       border-radius: 3px;
-      margin-right: 5px;
+      margin-right: 6px;
       vertical-align: middle;
     }
 
@@ -42,363 +45,323 @@
       0%   { stroke-dashoffset: 24; }
       100% { stroke-dashoffset: 0;  }
     }
-    .animated-arrow { animation: flow 0.7s linear infinite; }
+    .animated-arrow { animation: flow 0.8s linear infinite; }
   </style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4">
+<body class="p-5">
 
 <div class="tooltip" id="tooltip"></div>
 
-<div class="mb-4 flex items-start justify-between flex-wrap gap-3">
+<div class="max-w-7xl mx-auto mb-4 flex items-start justify-between flex-wrap gap-4 border-b border-slate-800 pb-4">
   <div>
-    <h1 class="text-base font-bold text-[var(--foreground)]">10-Core 64-bit HPC CPU Simulator — System Architecture</h1>
-    <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Hover any component for details. Click a layer tab to highlight it.</p>
+    <h1 class="text-xl font-bold text-sky-400">10-Core 64-bit HPC CPU Simulator — System Micro-Architecture</h1>
+    <p class="text-xs text-slate-400 mt-1">Interactive architecture schematic with dual execution engines (In-Order & Tomasulo OoO), 5-mode cache topology, and analytical design space exploration.</p>
   </div>
-  <div class="flex flex-wrap gap-2 text-xs text-[var(--muted-foreground)]">
-    <span><span class="legend-dot" style="background:#6366f1"></span>Scheduler</span>
-    <span><span class="legend-dot" style="background:#0ea5e9"></span>CPU Core / Pipeline</span>
-    <span><span class="legend-dot" style="background:#10b981"></span>ISA / Assembler</span>
-    <span><span class="legend-dot" style="background:#f59e0b"></span>Cache / Memory</span>
-    <span><span class="legend-dot" style="background:#f43f5e"></span>Metrics / Output</span>
+  <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+    <span><span class="legend-dot" style="background:#6366f1"></span>Parallel Schedulers</span>
+    <span><span class="legend-dot" style="background:#10b981"></span>31-Opcode ISA</span>
+    <span><span class="legend-dot" style="background:#0ea5e9"></span>5-Stage In-Order Core</span>
+    <span><span class="legend-dot" style="background:#8b5cf6"></span>Tomasulo OoO + ROB</span>
+    <span><span class="legend-dot" style="background:#f59e0b"></span>5-Mode Cache Flow</span>
+    <span><span class="legend-dot" style="background:#ec4899"></span>Pareto Explorer</span>
   </div>
 </div>
 
-<svg id="diagram" viewBox="0 0 920 780" width="100%" xmlns="http://www.w3.org/2000/svg" style="max-height:78vh;">
+<div class="max-w-7xl mx-auto bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-2xl overflow-x-auto">
+<svg id="diagram" viewBox="0 0 1060 920" width="100%" xmlns="http://www.w3.org/2000/svg" style="min-width: 980px;">
   <defs>
     <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <path d="M0,0 L7,3.5 L0,7 Z" fill="var(--muted-foreground)" opacity="0.7"/>
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#94a3b8" opacity="0.8"/>
     </marker>
     <marker id="arr-blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <path d="M0,0 L7,3.5 L0,7 Z" fill="#0ea5e9" opacity="0.9"/>
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#0ea5e9" opacity="0.95"/>
+    </marker>
+    <marker id="arr-purple" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#a855f7" opacity="0.95"/>
     </marker>
     <marker id="arr-amber" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <path d="M0,0 L7,3.5 L0,7 Z" fill="#f59e0b" opacity="0.9"/>
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#f59e0b" opacity="0.95"/>
     </marker>
     <marker id="arr-rose" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <path d="M0,0 L7,3.5 L0,7 Z" fill="#f43f5e" opacity="0.9"/>
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#f43f5e" opacity="0.95"/>
     </marker>
     <marker id="arr-green" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <path d="M0,0 L7,3.5 L0,7 Z" fill="#10b981" opacity="0.9"/>
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#10b981" opacity="0.95"/>
     </marker>
-    <filter id="glow">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
   </defs>
 
   <!-- ───────────── BACKGROUND BANDS ───────────── -->
-  <rect x="8" y="8"   width="904" height="60"  rx="8" fill="#6366f1" opacity="0.09"/>
-  <rect x="8" y="78"  width="904" height="60"  rx="8" fill="#10b981" opacity="0.08"/>
-  <rect x="8" y="148" width="904" height="278" rx="8" fill="#0ea5e9" opacity="0.07"/>
-  <rect x="8" y="436" width="904" height="172" rx="8" fill="#f59e0b" opacity="0.07"/>
-  <rect x="8" y="618" width="904" height="140" rx="8" fill="#f43f5e" opacity="0.07"/>
+  <!-- Layer 1: Scheduler -->
+  <rect x="10" y="10"  width="1040" height="74"  rx="8" fill="#6366f1" opacity="0.08"/>
+  <text x="24" y="30" font-size="10" fill="#818cf8" font-weight="700">1. PARALLEL SCHEDULER & DISPATCH LAYER</text>
 
-  <!-- band labels -->
-  <text x="20" y="44"  font-size="10" fill="#6366f1" opacity="0.85" font-weight="600">SCHEDULER LAYER</text>
-  <text x="20" y="114" font-size="10" fill="#10b981" opacity="0.85" font-weight="600">ISA / ASSEMBLER LAYER</text>
-  <text x="20" y="184" font-size="10" fill="#0ea5e9" opacity="0.85" font-weight="600">5-STAGE PIPELINE (per core)</text>
-  <text x="20" y="474" font-size="10" fill="#f59e0b" opacity="0.85" font-weight="600">2-LEVEL CACHE HIERARCHY</text>
-  <text x="20" y="658" font-size="10" fill="#f43f5e" opacity="0.85" font-weight="600">PERFORMANCE METRICS</text>
+  <!-- Layer 2: ISA & Encodings -->
+  <rect x="10" y="94"  width="1040" height="78"  rx="8" fill="#10b981" opacity="0.08"/>
+  <text x="24" y="114" font-size="10" fill="#34d399" font-weight="700">2. CUSTOM 64-BIT ISA & 32-BIT PACKED ENCODING</text>
 
-  <!-- ═══════════════════════════════════════════════
-       LAYER 1 – SCHEDULER
-  ══════════════════════════════════════════════════ -->
+  <!-- Layer 3: Dual Execution Engines -->
+  <rect x="10" y="182" width="1040" height="346" rx="8" fill="#0ea5e9" opacity="0.06"/>
+  <text x="24" y="202" font-size="10" fill="#38bdf8" font-weight="700">3. DUAL EXECUTION ENGINES: 5-STAGE IN-ORDER PIPELINE & TOMASULO OUT-OF-ORDER WITH ROB</text>
 
-  <!-- main.py -->
-  <g class="node-box" data-tip="<b>main.py</b><br/>Entry point. Reads config.json, assembles workloads, spawns 10 Core objects, selects scheduler, and calls gather_metrics + print_report.">
-    <rect x="30" y="16" width="120" height="42" rx="7" fill="#6366f1" opacity="0.9" stroke="#a5b4fc" stroke-width="1.2"/>
-    <text x="90" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="white">main.py</text>
-    <text x="90" y="48" text-anchor="middle" font-size="9" fill="#c7d2fe">Entry point</text>
-  </g>
+  <!-- Layer 4: 5-Mode Cache Flow Hierarchy -->
+  <rect x="10" y="538" width="1040" height="206" rx="8" fill="#f59e0b" opacity="0.07"/>
+  <text x="24" y="558" font-size="10" fill="#fbbf24" font-weight="700">4. RECONFIGURABLE 5-MODE CACHE HIERARCHY (PRIVATE L1, SHARED L2, SHARED L3, MAIN MEMORY)</text>
 
-  <!-- config.json -->
-  <g class="node-box" data-tip="<b>config.json</b><br/>Defines hardware parameters: num_cores=10, register_bits=64, cache sizes, L2 latency, mem_penalty=50, max_cycles, scheduler_mode.">
-    <rect x="185" y="16" width="120" height="42" rx="7" fill="#6366f1" opacity="0.8" stroke="#a5b4fc" stroke-width="1.2"/>
-    <text x="245" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="white">config.json</text>
-    <text x="245" y="48" text-anchor="middle" font-size="9" fill="#c7d2fe">Hardware params</text>
-  </g>
-
-  <!-- ThreadedScheduler -->
-  <g class="node-box" data-tip="<b>ThreadedScheduler</b><br/>Runs each of the 10 cores as a Python threading.Thread. Constrained by the GIL; best for I/O-bound and demo workloads. Returns max(c.cycles).">
-    <rect x="430" y="16" width="150" height="42" rx="7" fill="#4f46e5" opacity="0.9" stroke="#a5b4fc" stroke-width="1.2"/>
-    <text x="505" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="white">ThreadedScheduler</text>
-    <text x="505" y="48" text-anchor="middle" font-size="9" fill="#c7d2fe">threading.Thread × 10</text>
-  </g>
-
-  <!-- MultiprocessScheduler -->
-  <g class="node-box" data-tip="<b>MultiprocessScheduler</b><br/>Spawns one OS process per core via multiprocessing.Process. Bypasses the GIL for true parallelism. Results sent back via multiprocessing.Queue.">
-    <rect x="610" y="16" width="165" height="42" rx="7" fill="#4338ca" opacity="0.9" stroke="#a5b4fc" stroke-width="1.2"/>
-    <text x="692" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="white">MultiprocessScheduler</text>
-    <text x="692" y="48" text-anchor="middle" font-size="9" fill="#c7d2fe">multiprocessing.Process × 10</text>
-  </g>
-
-  <!-- arrows main→schedulers -->
-  <line x1="150" y1="37" x2="428" y2="37" stroke="var(--muted-foreground)" stroke-width="1.4" marker-end="url(#arr)" stroke-dasharray="5,3" class="animated-arrow"/>
-  <line x1="150" y1="37" x2="608" y2="37" stroke="var(--muted-foreground)" stroke-width="1.4" marker-end="url(#arr)" stroke-dasharray="5,3" class="animated-arrow"/>
-  <!-- config to main -->
-  <line x1="185" y1="37" x2="152" y2="37" stroke="var(--muted-foreground)" stroke-width="1.2" marker-end="url(#arr)"/>
+  <!-- Layer 5: Design Space Exploration & Verification -->
+  <rect x="10" y="754" width="1040" height="152" rx="8" fill="#ec4899" opacity="0.07"/>
+  <text x="24" y="774" font-size="10" fill="#f472b6" font-weight="700">5. DESIGN SPACE EXPLORATION (PARETO FRONTIER) & REGRESSION VERIFICATION</text>
 
   <!-- ═══════════════════════════════════════════════
-       LAYER 2 – ASSEMBLER / ISA
+       LAYER 1: SCHEDULER & ENTRY
   ══════════════════════════════════════════════════ -->
-
-  <!-- assembler.py -->
-  <g class="node-box" data-tip="<b>assembler.py</b><br/>Two-pass assembler. Pass 1: strip comments, build label→address table. Pass 2: encode each mnemonic to a 32-bit packed integer using bitmasks (R-type, I-type, J-type). Supports 31 opcodes.">
-    <rect x="30" y="86" width="135" height="42" rx="7" fill="#059669" opacity="0.9" stroke="#6ee7b7" stroke-width="1.2"/>
-    <text x="97" y="103" text-anchor="middle" font-size="11" font-weight="700" fill="white">assembler.py</text>
-    <text x="97" y="118" text-anchor="middle" font-size="9" fill="#d1fae5">2-pass, 32-bit encode</text>
+  <g class="node-box" data-tip="<b>Simulator Entry & Orchestrator</b><br/>Spawns 10 Core instances with private L1 caches and shared L2/L3 memory. Coordinates configuration parameters and orchestrates execution.">
+    <rect x="30" y="32" width="160" height="42" rx="7" fill="#4f46e5" stroke="#818cf8" stroke-width="1.2"/>
+    <text x="110" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="white">Simulator Core Entry</text>
+    <text x="110" y="64" text-anchor="middle" font-size="9" fill="#c7d2fe">10 Cores Initialization</text>
   </g>
 
-  <!-- demo_programs.py -->
-  <g class="node-box" data-tip="<b>demo_programs.py</b><br/>3 benchmark generators:<br/>• Recursive Fibonacci (CALL/RET/PUSH/POP/CMP/JL)<br/>• In-memory Bubble Sort (LD/ST/LDI/STI + CMP/JL loops)<br/>• String Reverse via stack (PUSH/POP)">
-    <rect x="200" y="86" width="155" height="42" rx="7" fill="#047857" opacity="0.9" stroke="#6ee7b7" stroke-width="1.2"/>
-    <text x="277" y="103" text-anchor="middle" font-size="11" font-weight="700" fill="white">demo_programs.py</text>
-    <text x="277" y="118" text-anchor="middle" font-size="9" fill="#d1fae5">rec. Fibonacci · BubbleSort · Reverse</text>
+  <g class="node-box" data-tip="<b>Hardware Parameter Specification</b><br/>64-bit word width, 32 registers, 10 cores, L1=1KB (2w), L2=4KB (4w), L3=16KB (8w), memory penalty=50 cycles.">
+    <rect x="220" y="32" width="170" height="42" rx="7" fill="#4338ca" stroke="#818cf8" stroke-width="1.2"/>
+    <text x="305" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="white">Hardware Parameters</text>
+    <text x="305" y="64" text-anchor="middle" font-size="9" fill="#c7d2fe">10-Core / 64-bit Specs</text>
   </g>
 
-  <!-- ISA box -->
-  <g class="node-box" data-tip="<b>ISA (31 instructions)</b><br/>ALU: LOAD, MOV, ADD, ADDI, SUB, MUL, DIV, AND, OR, XOR, SHL, SHR<br/>Memory: LD, ST, LDI, STI<br/>Stack: PUSH, POP, CALL, RET<br/>Flags: CMP, CMPI, JE, JNE, JL, JGE, JMP, JNZ<br/>System: PRINT, NOP, HALT">
-    <rect x="400" y="86" width="155" height="42" rx="7" fill="#065f46" opacity="0.9" stroke="#6ee7b7" stroke-width="1.2"/>
-    <text x="477" y="103" text-anchor="middle" font-size="11" font-weight="700" fill="white">ISA (31 opcodes)</text>
-    <text x="477" y="118" text-anchor="middle" font-size="9" fill="#d1fae5">ALU·Mem·Stack·Flags·Ctrl</text>
+  <g class="node-box" data-tip="<b>Threaded Execution Engine</b><br/>Each core executes in a synchronous OS thread with direct shared memory reference across all 10 cores.">
+    <rect x="460" y="32" width="220" height="42" rx="7" fill="#3730a3" stroke="#818cf8" stroke-width="1.2"/>
+    <text x="570" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="white">Threaded Concurrent Scheduler</text>
+    <text x="570" y="64" text-anchor="middle" font-size="9" fill="#c7d2fe">Shared L2/L3 Memory Context</text>
   </g>
 
-  <!-- 32-bit encoding -->
-  <g class="node-box" data-tip="<b>32-bit Instruction Format</b><br/>R-type: opcode[31:26] | rd[25:21] | rs1[20:16] | rs2[15:11]<br/>I-type: opcode[31:26] | rd[25:21] | rs1[20:16] | imm16[15:0]<br/>J-type: opcode[31:26] | target21[20:0]<br/>Decoded at ID stage with bitwise masks.">
-    <rect x="590" y="86" width="155" height="42" rx="7" fill="#064e3b" opacity="0.85" stroke="#6ee7b7" stroke-width="1.2"/>
-    <text x="667" y="103" text-anchor="middle" font-size="11" font-weight="700" fill="white">32-bit Packing</text>
-    <text x="667" y="118" text-anchor="middle" font-size="9" fill="#d1fae5">R/I/J types · bitmask decode</text>
+  <g class="node-box" data-tip="<b>Multiprocess Parallel Scheduler</b><br/>Spawns dedicated isolated OS processes per core for true multiprocessing, serializing stats back via message queues.">
+    <rect x="710" y="32" width="230" height="42" rx="7" fill="#312e81" stroke="#818cf8" stroke-width="1.2"/>
+    <text x="825" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="white">Multiprocess Parallel Scheduler</text>
+    <text x="825" y="64" text-anchor="middle" font-size="9" fill="#c7d2fe">Queue Serialization across Processes</text>
   </g>
 
-  <!-- arrows asm layer -->
-  <line x1="165" y1="107" x2="198" y2="107" stroke="#10b981" stroke-width="1.3" marker-end="url(#arr-green)"/>
-  <line x1="355" y1="107" x2="398" y2="107" stroke="#10b981" stroke-width="1.3" marker-end="url(#arr-green)"/>
-  <line x1="555" y1="107" x2="588" y2="107" stroke="#10b981" stroke-width="1.3" marker-end="url(#arr-green)"/>
-
-  <!-- assembler to pipeline (down arrow) -->
-  <line x1="97" y1="128" x2="97" y2="154" stroke="#10b981" stroke-width="1.3" marker-end="url(#arr-green)"/>
+  <!-- Arrows Layer 1 -->
+  <line x1="190" y1="53" x2="218" y2="53" stroke="#818cf8" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="390" y1="53" x2="458" y2="53" stroke="#818cf8" stroke-width="1.3" marker-end="url(#arr)" stroke-dasharray="4,2"/>
+  <line x1="680" y1="53" x2="708" y2="53" stroke="#818cf8" stroke-width="1.3" marker-end="url(#arr)" stroke-dasharray="4,2"/>
 
   <!-- ═══════════════════════════════════════════════
-       LAYER 3 – 5-STAGE PIPELINE
+       LAYER 2: ISA & 32-BIT PACKING
   ══════════════════════════════════════════════════ -->
-
-  <!-- Registers/RF -->
-  <g class="node-box" data-tip="<b>Register File</b><br/>32 × 64-bit general-purpose registers per core (R0..R31). R31 = SP (Stack Pointer). Values are 64-bit unsigned with MASK = (1&lt;&lt;64)−1 truncation.">
-    <rect x="30" y="158" width="120" height="42" rx="7" fill="#0369a1" opacity="0.85" stroke="#7dd3fc" stroke-width="1.2"/>
-    <text x="90" y="175" text-anchor="middle" font-size="11" font-weight="700" fill="white">Register File</text>
-    <text x="90" y="190" text-anchor="middle" font-size="9" fill="#bae6fd">32 × 64-bit + SP(R31)</text>
+  <g class="node-box" data-tip="<b>Two-Pass Assembler</b><br/>Pass 1: Comment elimination and symbolic label address resolution. Pass 2: Bitfield packing into 32-bit binary words.">
+    <rect x="30" y="116" width="160" height="44" rx="7" fill="#059669" stroke="#6ee7b7" stroke-width="1.2"/>
+    <text x="110" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="white">Two-Pass Assembler</text>
+    <text x="110" y="149" text-anchor="middle" font-size="9" fill="#d1fae5">Symbolic Label Resolution</text>
   </g>
 
-  <!-- Flags -->
-  <g class="node-box" data-tip="<b>Condition Flags</b><br/>ZF (Zero Flag): set when CMP/CMPI result is equal.<br/>SF (Sign Flag): set when rs1 &lt; rs2.<br/>Used by JE, JNE, JL, JGE.">
-    <rect x="170" y="158" width="100" height="42" rx="7" fill="#0c4a6e" opacity="0.85" stroke="#7dd3fc" stroke-width="1.2"/>
-    <text x="220" y="175" text-anchor="middle" font-size="11" font-weight="700" fill="white">Flags</text>
-    <text x="220" y="190" text-anchor="middle" font-size="9" fill="#bae6fd">ZF · SF</text>
+  <g class="node-box" data-tip="<b>31-Opcode Instruction Set Architecture</b><br/>ALU: ADD, SUB, MUL, DIV, AND, OR, XOR, SHL, SHR, ADDI.<br/>Memory: LD, ST, LDI, STI, LOAD, MOV.<br/>Stack/Subroutines: PUSH, POP, CALL, RET.<br/>Branch/Control: CMP, CMPI, JE, JNE, JL, JGE, JMP, JNZ, PRINT, NOP, HALT.">
+    <rect x="220" y="116" width="250" height="44" rx="7" fill="#047857" stroke="#6ee7b7" stroke-width="1.2"/>
+    <text x="345" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="white">31-Opcode Custom 64-bit ISA</text>
+    <text x="345" y="149" text-anchor="middle" font-size="9" fill="#d1fae5">Arithmetic · Memory · Subroutine · Branch</text>
   </g>
 
-  <!-- IF stage -->
-  <g class="node-box" data-tip="<b>IF — Instruction Fetch</b><br/>Reads program[PC] (32-bit packed int). Queries L1 cache for the instruction address (PC×4). On branch: flushes IF/ID pipeline registers. Increments PC.">
-    <rect x="30" y="220" width="130" height="48" rx="7" fill="#0284c7" opacity="0.9" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="95" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="white">IF</text>
-    <text x="95" y="256" text-anchor="middle" font-size="9" fill="#e0f2fe">Instruction Fetch</text>
-    <text x="95" y="263" text-anchor="middle" font-size="8" fill="#bae6fd">program[PC] → cache(PC×4)</text>
+  <g class="node-box" data-tip="<b>Packed 32-bit Instruction Bitfields</b><br/>R-type: Op(6) | Rd(5) | Rs1(5) | Rs2(5) | Unused(11)<br/>I-type: Op(6) | Rd(5) | Rs1(5) | Imm16(16, sign-ext)<br/>J-type: Op(6) | Target21(21)">
+    <rect x="500" y="116" width="240" height="44" rx="7" fill="#065f46" stroke="#6ee7b7" stroke-width="1.2"/>
+    <text x="620" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="white">32-bit Packed Binary Encodings</text>
+    <text x="620" y="149" text-anchor="middle" font-size="9" fill="#d1fae5">Bitmask Decoding (R, I, J Formats)</text>
   </g>
 
-  <!-- IF/ID register -->
-  <g class="node-box" data-tip="<b>IF/ID Pipeline Register</b><br/>Holds: {pc, raw_word (32-bit)}. Flushed to None on taken branch/call/ret. Also held on load-use stall.">
-    <rect x="172" y="228" width="50" height="32" rx="5" fill="#075985" opacity="0.9" stroke="#38bdf8" stroke-width="1"/>
-    <text x="197" y="245" text-anchor="middle" font-size="9" font-weight="600" fill="white">IF/ID</text>
-    <text x="197" y="256" text-anchor="middle" font-size="7.5" fill="#bae6fd">reg</text>
-  </g>
-
-  <!-- ID stage -->
-  <g class="node-box" data-tip="<b>ID — Instruction Decode</b><br/>Decodes 32-bit word via bitmasks into {op, rd, rs1, rs2, imm, target}. Reads register file. Detects load-use hazard: if EX stage has a memory-read pending and ID depends on its rd → insert 1-cycle bubble stall.">
-    <rect x="234" y="220" width="130" height="48" rx="7" fill="#0284c7" opacity="0.9" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="299" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="white">ID</text>
-    <text x="299" y="256" text-anchor="middle" font-size="9" fill="#e0f2fe">Decode + Hazard Detect</text>
-    <text x="299" y="263" text-anchor="middle" font-size="8" fill="#bae6fd">bitmask decode · load-use stall</text>
-  </g>
-
-  <!-- ID/EX register -->
-  <g class="node-box" data-tip="<b>ID/EX Pipeline Register</b><br/>Holds: {pc, op, rd, rs1, rs2, val1, val2, imm, target, reg_write, is_mem_read, is_mem_write, uses_rs1, uses_rs2, ...}. Cleared to bubble on stall.">
-    <rect x="376" y="228" width="50" height="32" rx="5" fill="#075985" opacity="0.9" stroke="#38bdf8" stroke-width="1"/>
-    <text x="401" y="245" text-anchor="middle" font-size="9" font-weight="600" fill="white">ID/EX</text>
-    <text x="401" y="256" text-anchor="middle" font-size="7.5" fill="#bae6fd">reg</text>
-  </g>
-
-  <!-- EX stage -->
-  <g class="node-box" data-tip="<b>EX — Execute / ALU</b><br/>Forwarding Unit checks EX/MEM and MEM/WB for rs1/rs2 matches before ALU. Evaluates 31 ALU operations. For branches: resolves taken/not-taken; if taken flushes IF+ID. Sets branch_taken and branch_target.">
-    <rect x="438" y="220" width="130" height="48" rx="7" fill="#0284c7" opacity="0.9" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="503" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="white">EX</text>
-    <text x="503" y="256" text-anchor="middle" font-size="9" fill="#e0f2fe">ALU + Forwarding</text>
-    <text x="503" y="263" text-anchor="middle" font-size="8" fill="#bae6fd">bypass EX/MEM · MEM/WB</text>
-  </g>
-
-  <!-- EX/MEM register -->
-  <g class="node-box" data-tip="<b>EX/MEM Pipeline Register</b><br/>Holds: {pc, op, rd, reg_write, alu_result, mem_addr, store_val, is_mem_read, is_mem_write, is_print, print_val, is_halt}.">
-    <rect x="580" y="228" width="55" height="32" rx="5" fill="#075985" opacity="0.9" stroke="#38bdf8" stroke-width="1"/>
-    <text x="607" y="245" text-anchor="middle" font-size="9" font-weight="600" fill="white">EX/MEM</text>
-    <text x="607" y="256" text-anchor="middle" font-size="7.5" fill="#bae6fd">reg</text>
-  </g>
-
-  <!-- MEM stage -->
-  <g class="node-box" data-tip="<b>MEM — Memory Access</b><br/>For loads: calls memory.read(mem_addr) → returns (val, latency). For stores: calls memory.write(mem_addr, val). Otherwise passes alu_result through. Triggers L1 → L2 → main memory hierarchy.">
-    <rect x="647" y="220" width="130" height="48" rx="7" fill="#0284c7" opacity="0.9" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="712" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="white">MEM</text>
-    <text x="712" y="256" text-anchor="middle" font-size="9" fill="#e0f2fe">Memory Access</text>
-    <text x="712" y="263" text-anchor="middle" font-size="8" fill="#bae6fd">read/write → cache hierarchy</text>
-  </g>
-
-  <!-- MEM/WB register -->
-  <g class="node-box" data-tip="<b>MEM/WB Pipeline Register</b><br/>Holds: {pc, op, rd, reg_write, write_data, is_print, print_val, is_halt}. write_data is either alu_result or mem_load result.">
-    <rect x="789" y="228" width="55" height="32" rx="5" fill="#075985" opacity="0.9" stroke="#38bdf8" stroke-width="1"/>
-    <text x="816" y="245" text-anchor="middle" font-size="9" font-weight="600" fill="white">MEM/WB</text>
-    <text x="816" y="256" text-anchor="middle" font-size="7.5" fill="#bae6fd">reg</text>
-  </g>
-
-  <!-- WB stage -->
-  <g class="node-box" data-tip="<b>WB — Write-Back</b><br/>Writes write_data to registers[rd] if reg_write. Appends to core.output if is_print. Sets halted if is_halt. Increments instructions counter.">
-    <rect x="30" y="302" width="130" height="48" rx="7" fill="#0284c7" opacity="0.9" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="95" y="322" text-anchor="middle" font-size="12" font-weight="700" fill="white">WB</text>
-    <text x="95" y="338" text-anchor="middle" font-size="9" fill="#e0f2fe">Write Back</text>
-    <text x="95" y="345" text-anchor="middle" font-size="8" fill="#bae6fd">reg[rd] = write_data</text>
-  </g>
-
-  <!-- pipeline stage arrows -->
-  <line x1="160" y1="244" x2="170" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="222" y1="244" x2="232" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="364" y1="244" x2="374" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="426" y1="244" x2="436" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="568" y1="244" x2="578" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="635" y1="244" x2="645" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <line x1="777" y1="244" x2="787" y2="244" stroke="#0ea5e9" stroke-width="1.5" marker-end="url(#arr-blue)"/>
-  <!-- MEM/WB wraps around back to WB -->
-  <path d="M844 260 Q880 262 880 340 Q880 395 160 325 Q95 325 95 352" fill="none" stroke="#0ea5e9" stroke-width="1.4" marker-end="url(#arr-blue)" stroke-dasharray="5,3"/>
-
-  <!-- Forwarding bypass arcs (EX→EX, MEM→EX) -->
-  <path d="M503 268 Q503 295 425 295 Q401 295 401 262" fill="none" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4,2" marker-end="url(#arr-amber)" opacity="0.85"/>
-  <path d="M712 268 Q712 303 435 303 Q401 303 401 262" fill="none" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4,2" marker-end="url(#arr-amber)" opacity="0.7"/>
-  <text x="500" y="294" font-size="8" fill="#fbbf24" opacity="0.85" text-anchor="middle">Fwd EX/MEM→EX</text>
-  <text x="570" y="311" font-size="8" fill="#fbbf24" opacity="0.7" text-anchor="middle">Fwd MEM/WB→EX</text>
-
-  <!-- Branch flush arc -->
-  <path d="M503 220 Q503 197 299 197 Q160 197 95 220" fill="none" stroke="#f43f5e" stroke-width="1.4" stroke-dasharray="5,2" marker-end="url(#arr-rose)" opacity="0.8"/>
-  <text x="295" y="194" font-size="8" fill="#f43f5e" opacity="0.8" text-anchor="middle">Branch flush (IF+ID cleared)</text>
-
-  <!-- Load-use stall note -->
-  <path d="M401 262 Q401 210 299 210" fill="none" stroke="#a78bfa" stroke-width="1.2" stroke-dasharray="4,2" marker-end="url(#arr)" opacity="0.75"/>
-  <text x="345" y="204" font-size="8" fill="#a78bfa" opacity="0.85" text-anchor="middle">load-use stall</text>
-
-  <!-- RF ↔ ID -->
-  <line x1="150" y1="175" x2="234" y2="244" stroke="#38bdf8" stroke-width="1.1" stroke-dasharray="3,2" opacity="0.6"/>
-  <!-- Flags ↔ EX -->
-  <line x1="220" y1="200" x2="438" y2="244" stroke="#7dd3fc" stroke-width="1.0" stroke-dasharray="3,2" opacity="0.5"/>
-
-  <!-- ═══════════════════════════════════════════════
-       stack/SP box
-  ══════════════════════════════════════════════════ -->
-  <g class="node-box" data-tip="<b>Stack (per-core)</b><br/>SP=R31, initialised to 4096 + core_id×512 so stacks never overlap. PUSH decrements SP by 8 then writes; POP reads then increments. CALL pushes PC+1 before branching.">
-    <rect x="30" y="370" width="130" height="42" rx="7" fill="#0c4a6e" opacity="0.85" stroke="#7dd3fc" stroke-width="1.2"/>
-    <text x="95" y="387" text-anchor="middle" font-size="11" font-weight="700" fill="white">Stack (SP=R31)</text>
-    <text x="95" y="402" text-anchor="middle" font-size="9" fill="#bae6fd">per-core · non-overlapping</text>
+  <g class="node-box" data-tip="<b>Multi-Core Benchmark Workloads</b><br/>• Recursive Fibonacci: call-stack stress (CALL, RET, PUSH, POP)<br/>• In-memory Bubble Sort: memory transactions (LDI, STI, LD, ST)<br/>• Stack-based String Reversal: register forwarding & pointer inversion">
+    <rect x="770" y="116" width="260" height="44" rx="7" fill="#064e3b" stroke="#6ee7b7" stroke-width="1.2"/>
+    <text x="900" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="white">Evaluated Benchmark Suite</text>
+    <text x="900" y="149" text-anchor="middle" font-size="9" fill="#d1fae5">Recursive Fib · Bubble Sort · String Rev</text>
   </g>
 
   <!-- ═══════════════════════════════════════════════
-       LAYER 4 – CACHE HIERARCHY
+       LAYER 3: DUAL EXECUTION ENGINES
   ══════════════════════════════════════════════════ -->
 
-  <!-- L1 -->
-  <g class="node-box" data-tip="<b>L1 Cache (Private per core)</b><br/>Size: 1 KB | Line: 16B | 2-way set-associative | 32 sets<br/>Hit time: 1 cycle<br/>On miss → check L2. Tracks hits and misses. Write-through on stores.">
-    <rect x="30" y="444" width="150" height="52" rx="7" fill="#b45309" opacity="0.9" stroke="#fcd34d" stroke-width="1.3"/>
-    <text x="105" y="464" text-anchor="middle" font-size="11" font-weight="700" fill="white">L1 Cache (Private)</text>
-    <text x="105" y="478" text-anchor="middle" font-size="9" fill="#fef3c7">1 KB · 2-way · 1-cycle</text>
-    <text x="105" y="489" text-anchor="middle" font-size="8" fill="#fde68a">per core · 32 sets · 16B lines</text>
+  <!-- Sub-block A: In-Order 5-Stage Pipeline -->
+  <rect x="25" y="210" width="510" height="220" rx="6" fill="#0284c7" opacity="0.12" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="38" y="228" font-size="10.5" fill="#38bdf8" font-weight="700">ENGINE A: 5-STAGE IN-ORDER PIPELINE WITH FORWARDING & 2-BIT BTB</text>
+
+  <!-- IF -->
+  <g class="node-box" data-tip="<b>Instruction Fetch (IF)</b><br/>Fetches 32-bit packed instruction from program memory. Queries 64-entry 2-bit saturating counter branch predictor and BTB for target prediction.">
+    <rect x="40" y="246" width="70" height="44" rx="5" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.2"/>
+    <text x="75" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">IF</text>
+    <text x="75" y="278" text-anchor="middle" font-size="7.5" fill="#e0f2fe">Fetch & BTB</text>
+  </g>
+  <rect x="118" y="252" width="16" height="32" rx="2" fill="#075985" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="126" y="272" text-anchor="middle" font-size="6.5" font-weight="700" fill="white" transform="rotate(-90 126 272)">IF/ID</text>
+
+  <!-- ID -->
+  <g class="node-box" data-tip="<b>Instruction Decode (ID)</b><br/>Decodes opcode, source/destination registers, and immediate. Contains load-use interlock unit: freezes IF/ID and bubbles ID/EX if load dependency detected.">
+    <rect x="142" y="246" width="78" height="44" rx="5" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.2"/>
+    <text x="181" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">ID</text>
+    <text x="181" y="278" text-anchor="middle" font-size="7.5" fill="#e0f2fe">Decode & Stall</text>
+  </g>
+  <rect x="228" y="252" width="16" height="32" rx="2" fill="#075985" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="236" y="272" text-anchor="middle" font-size="6.5" font-weight="700" fill="white" transform="rotate(-90 236 272)">ID/EX</text>
+
+  <!-- EX -->
+  <g class="node-box" data-tip="<b>Execute (EX)</b><br/>ALU evaluates arithmetic, shifts, comparisons (setting ZF/SF), and branch targets. Dual forwarding multiplexers bypass data from EX/MEM and MEM/WB.">
+    <rect x="252" y="246" width="78" height="44" rx="5" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.2"/>
+    <text x="291" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">EX</text>
+    <text x="291" y="278" text-anchor="middle" font-size="7.5" fill="#e0f2fe">ALU & Fwd</text>
+  </g>
+  <rect x="338" y="252" width="18" height="32" rx="2" fill="#075985" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="347" y="272" text-anchor="middle" font-size="6" font-weight="700" fill="white" transform="rotate(-90 347 272)">EX/MEM</text>
+
+  <!-- MEM -->
+  <g class="node-box" data-tip="<b>Memory (MEM)</b><br/>Executes memory loads and stores against the multi-level cache hierarchy (L1/L2/L3/Mem). Tracks access cycles and miss events.">
+    <rect x="364" y="246" width="70" height="44" rx="5" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.2"/>
+    <text x="399" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">MEM</text>
+    <text x="399" y="278" text-anchor="middle" font-size="7.5" fill="#e0f2fe">Cache Access</text>
+  </g>
+  <rect x="442" y="252" width="18" height="32" rx="2" fill="#075985" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="451" y="272" text-anchor="middle" font-size="6" font-weight="700" fill="white" transform="rotate(-90 451 272)">MEM/WB</text>
+
+  <!-- WB -->
+  <g class="node-box" data-tip="<b>Write-Back (WB)</b><br/>Commits ALU results and loaded memory values to the 32 architectural registers. Retires completed instructions.">
+    <rect x="468" y="246" width="58" height="44" rx="5" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.2"/>
+    <text x="497" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">WB</text>
+    <text x="497" y="278" text-anchor="middle" font-size="7.5" fill="#e0f2fe">Reg Write</text>
   </g>
 
-  <!-- L2 -->
-  <g class="node-box" data-tip="<b>L2 Cache (Shared across cores)</b><br/>Size: 4 KB | Line: 16B | 4-way set-associative | 64 sets<br/>Hit time: 10 cycles<br/>L1 miss → L2 probe → if hit: allocate to L1 and return. If L2 miss → main memory (50-cycle penalty).">
-    <rect x="220" y="444" width="155" height="52" rx="7" fill="#92400e" opacity="0.9" stroke="#fcd34d" stroke-width="1.3"/>
-    <text x="297" y="464" text-anchor="middle" font-size="11" font-weight="700" fill="white">L2 Cache (Shared)</text>
-    <text x="297" y="478" text-anchor="middle" font-size="9" fill="#fef3c7">4 KB · 4-way · 10-cycle</text>
-    <text x="297" y="489" text-anchor="middle" font-size="8" fill="#fde68a">shared across all 10 cores</text>
+  <!-- Forwarding & Hazard paths in In-Order -->
+  <path d="M 347 284 Q 347 312 291 312 L 291 292" fill="none" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#arr-rose)"/>
+  <text x="345" y="324" font-size="7" fill="#f87171" font-weight="600">Forwarding Path 1 (EX/MEM $\rightarrow$ EX)</text>
+
+  <path d="M 451 284 Q 451 332 285 332 L 285 292" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#arr-amber)"/>
+  <text x="420" y="342" font-size="7" fill="#fbbf24" font-weight="600">Forwarding Path 2 (MEM/WB $\rightarrow$ EX)</text>
+
+  <path d="M 236 252 Q 236 230 181 230 L 181 244" fill="none" stroke="#a855f7" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#arr-purple)"/>
+  <text x="210" y="226" font-size="7" fill="#c084fc" font-weight="600">Load-Use 1-Cycle Stall Bubble</text>
+
+  <!-- Sub-block B: Tomasulo OoO Core + ROB -->
+  <rect x="555" y="210" width="485" height="220" rx="6" fill="#8b5cf6" opacity="0.12" stroke="#a855f7" stroke-width="1" stroke-dasharray="3,3"/>
+  <text x="568" y="228" font-size="10.5" fill="#c084fc" font-weight="700">ENGINE B: TOMASULO OUT-OF-ORDER CORE (RAT, RS, CDB, ROB)</text>
+
+  <!-- In-order dispatch & RAT -->
+  <g class="node-box" data-tip="<b>In-Order Dispatch & Register Renaming</b><br/>Decodes instructions in-order and queries the Register Alias Table (RAT). Maps registers to active producing ROB entries, eliminating WAR/WAW hazards.">
+    <rect x="570" y="244" width="125" height="40" rx="5" fill="#6d28d9" stroke="#c084fc" stroke-width="1.2"/>
+    <text x="632" y="260" text-anchor="middle" font-size="10" font-weight="700" fill="white">In-Order Dispatch</text>
+    <text x="632" y="274" text-anchor="middle" font-size="7.5" fill="#ddd6fe">RAT Register Renaming</text>
   </g>
 
-  <!-- Main Memory -->
-  <g class="node-box" data-tip="<b>Main Memory</b><br/>Python dict-backed address space (65 536 byte-addressed words). L2 miss → fetch with 50-cycle penalty. Block is allocated into both L2 and L1 on return.">
-    <rect x="420" y="444" width="155" height="52" rx="7" fill="#78350f" opacity="0.9" stroke="#fcd34d" stroke-width="1.3"/>
-    <text x="497" y="464" text-anchor="middle" font-size="11" font-weight="700" fill="white">Main Memory</text>
-    <text x="497" y="478" text-anchor="middle" font-size="9" fill="#fef3c7">dict · 64 KB space</text>
-    <text x="497" y="489" text-anchor="middle" font-size="8" fill="#fde68a">50-cycle miss penalty</text>
+  <!-- Reservation Stations -->
+  <g class="node-box" data-tip="<b>Distributed Reservation Stations (RS)</b><br/>4 ALU stations, 4 MEM stations, 2 Branch stations. Buffers operands as ready values (vj, vk) or producing ROB entry tags (qj, qk).">
+    <rect x="570" y="310" width="130" height="52" rx="5" fill="#5b21b6" stroke="#c084fc" stroke-width="1.2"/>
+    <text x="635" y="327" text-anchor="middle" font-size="10" font-weight="700" fill="white">Reservation Stations</text>
+    <text x="635" y="341" text-anchor="middle" font-size="8" fill="#ddd6fe">4 ALU · 4 MEM · 2 BR</text>
+    <text x="635" y="352" text-anchor="middle" font-size="7" fill="#c4b5fd">Operands: [Vj, Qj, Vk, Qk]</text>
   </g>
 
-  <!-- AMAT formula -->
-  <g class="node-box" data-tip="<b>AMAT Formula</b><br/>AMAT = L1_hit_time + L1_miss_rate × (L2_hit_time + L2_miss_rate × mem_penalty)<br/>Example: 1 + 0.08×(10 + 0.17×50) ≈ 2.5 cycles">
-    <rect x="620" y="444" width="220" height="52" rx="7" fill="#6b3700" opacity="0.85" stroke="#fcd34d" stroke-width="1.3"/>
-    <text x="730" y="462" text-anchor="middle" font-size="10" font-weight="700" fill="#fef3c7">AMAT</text>
-    <text x="730" y="476" text-anchor="middle" font-size="8.5" fill="#fde68a">= t_L1 + m_L1×(t_L2 + m_L2×t_mem)</text>
-    <text x="730" y="489" text-anchor="middle" font-size="8" fill="#fef3c7">Typical: ~2.5 cycles (threaded)</text>
+  <!-- Execution Units -->
+  <g class="node-box" data-tip="<b>Out-of-Order Execution Units</b><br/>ALU, Memory, and Branch units. Instructions fire dynamically as soon as source operands resolve on the CDB, irrespective of program order.">
+    <rect x="735" y="310" width="120" height="52" rx="5" fill="#5b21b6" stroke="#c084fc" stroke-width="1.2"/>
+    <text x="795" y="327" text-anchor="middle" font-size="10" font-weight="700" fill="white">Execution Units</text>
+    <text x="795" y="341" text-anchor="middle" font-size="8" fill="#ddd6fe">Multi-Cycle ALU/MEM</text>
+    <text x="795" y="352" text-anchor="middle" font-size="7" fill="#c4b5fd">Dynamic Issue Trigger</text>
   </g>
 
-  <!-- cache layer arrows -->
-  <line x1="180" y1="470" x2="218" y2="470" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arr-amber)"/>
-  <line x1="375" y1="470" x2="418" y2="470" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arr-amber)"/>
-  <text x="199" y="465" font-size="7.5" fill="#f59e0b" text-anchor="middle">miss→</text>
-  <text x="396" y="465" font-size="7.5" fill="#f59e0b" text-anchor="middle">miss→</text>
+  <!-- ROB -->
+  <g class="node-box" data-tip="<b>16-Entry Circular Reorder Buffer (ROB)</b><br/>Guarantees precise architectural in-order retirement. Holds speculative results until committed from the ROB head to ARF and memory.">
+    <rect x="885" y="244" width="140" height="118" rx="5" fill="#4c1d95" stroke="#c084fc" stroke-width="1.2"/>
+    <text x="955" y="265" text-anchor="middle" font-size="11" font-weight="700" fill="white">Reorder Buffer (ROB)</text>
+    <text x="955" y="280" text-anchor="middle" font-size="8.5" fill="#ddd6fe">16 Circular Slots</text>
+    <text x="955" y="295" text-anchor="middle" font-size="7.5" fill="#c4b5fd">[PC, Dest, Val, Ready, Br]</text>
+    <line x1="895" y1="305" x2="1015" y2="305" stroke="#7c3aed" stroke-width="0.8"/>
+    <text x="955" y="322" text-anchor="middle" font-size="9" font-weight="700" fill="#a7f3d0">In-Order Retirement</text>
+    <text x="955" y="336" text-anchor="middle" font-size="7.5" fill="#ddd6fe">Precise Exception State</text>
+    <text x="955" y="348" text-anchor="middle" font-size="7" fill="#c4b5fd">Store-to-Load Forwarding</text>
+  </g>
 
-  <!-- WB/MEM to L1 -->
-  <line x1="712" y1="268" x2="105" y2="444" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-amber)" opacity="0.6"/>
-  <text x="410" y="380" font-size="8" fill="#f59e0b" opacity="0.7" text-anchor="middle">MEM→L1 read/write</text>
+  <!-- CDB Broadcast line -->
+  <path d="M 795 364 L 795 388 L 635 388 L 635 364" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#arr-rose)"/>
+  <text x="715" y="402" text-anchor="middle" font-size="8.5" font-weight="700" fill="#f87171">Common Data Bus (CDB) Result & Tag Broadcast</text>
 
   <!-- ═══════════════════════════════════════════════
-       LAYER 5 – METRICS / OUTPUT
+       LAYER 4: 5-MODE CACHE HIERARCHY
   ══════════════════════════════════════════════════ -->
-
-  <!-- performance.py -->
-  <g class="node-box" data-tip="<b>performance.py</b><br/>gather_metrics(): aggregates total_cycles, instructions, CPI, stalls, flushes, L1 hits/misses, L2 hits/misses, AMAT, per-core CPI/stalls/flushes.<br/>print_report(): formats and prints the full architecture report.">
-    <rect x="30" y="630" width="155" height="52" rx="7" fill="#9f1239" opacity="0.9" stroke="#fda4af" stroke-width="1.3"/>
-    <text x="107" y="650" text-anchor="middle" font-size="11" font-weight="700" fill="white">performance.py</text>
-    <text x="107" y="664" text-anchor="middle" font-size="9" fill="#ffe4e6">gather_metrics · print_report</text>
-    <text x="107" y="675" text-anchor="middle" font-size="8" fill="#fda4af">CPI · stalls · flushes · AMAT</text>
+  <g class="node-box" data-tip="<b>Private L1 Data/Instruction Cache</b><br/>Capacity: 1024 B (1 KB) | 2-way set-associative | 16-byte cache line.<br/>Hit Latency: 1 cycle.<br/>Dedicated per core (10 private instances across system).">
+    <rect x="30" y="580" width="180" height="60" rx="6" fill="#b45309" stroke="#fbbf24" stroke-width="1.2"/>
+    <text x="120" y="602" text-anchor="middle" font-size="11" font-weight="700" fill="white">Private L1 Cache ($\times 10$ Cores)</text>
+    <text x="120" y="618" text-anchor="middle" font-size="9" fill="#fef3c7">1 KB · 2-Way · 16B Line</text>
+    <text x="120" y="630" text-anchor="middle" font-size="8" fill="#fde68a">$t_{L1} = 1$ cycle latency</text>
   </g>
 
-  <!-- per-core output -->
-  <g class="node-box" data-tip="<b>Per-core output</b><br/>Each Core has core.output[] — list of PRINT'ed register values. Printed to terminal per core after all threads/processes join. Also: cycles, instructions, stalls, flushes.">
-    <rect x="220" y="630" width="155" height="52" rx="7" fill="#881337" opacity="0.9" stroke="#fda4af" stroke-width="1.3"/>
-    <text x="297" y="650" text-anchor="middle" font-size="11" font-weight="700" fill="white">Core Output</text>
-    <text x="297" y="664" text-anchor="middle" font-size="9" fill="#ffe4e6">core.output[] via PRINT</text>
-    <text x="297" y="675" text-anchor="middle" font-size="8" fill="#fda4af">cycles · instrs · stalls</text>
+  <g class="node-box" data-tip="<b>Shared L2 Unified Cache</b><br/>Capacity: 4096 B (4 KB) | 4-way set-associative | 16-byte cache line.<br/>Hit Latency: 10 cycles.<br/>Shared across all 10 executing cores.">
+    <rect x="260" y="580" width="180" height="60" rx="6" fill="#92400e" stroke="#fbbf24" stroke-width="1.2"/>
+    <text x="350" y="602" text-anchor="middle" font-size="11" font-weight="700" fill="white">Shared L2 Unified Cache</text>
+    <text x="350" y="618" text-anchor="middle" font-size="9" fill="#fef3c7">4 KB · 4-Way · 16B Line</text>
+    <text x="350" y="630" text-anchor="middle" font-size="8" fill="#fde68a">$t_{L2} = 10$ cycles latency</text>
   </g>
 
-  <!-- report output -->
-  <g class="node-box" data-tip="<b>Architecture Report (stdout)</b><br/>Prints: Critical-path cycles, total instructions, aggregate CPI, pipeline stalls/flushes, L1/L2 hit rates, AMAT, and per-core breakdown sorted by instruction count.">
-    <rect x="410" y="630" width="175" height="52" rx="7" fill="#7f1d1d" opacity="0.9" stroke="#fda4af" stroke-width="1.3"/>
-    <text x="497" y="650" text-anchor="middle" font-size="11" font-weight="700" fill="white">Architecture Report</text>
-    <text x="497" y="664" text-anchor="middle" font-size="9" fill="#ffe4e6">stdout — human readable</text>
-    <text x="497" y="675" text-anchor="middle" font-size="8" fill="#fda4af">10-core sorted breakdown</text>
+  <g class="node-box" data-tip="<b>Shared L3 Last-Level Cache</b><br/>Capacity: 16384 B (16 KB) | 8-way set-associative | 16-byte cache line.<br/>Hit Latency: 20 cycles.<br/>Shared across all 10 cores. Evaluated across 2KB to 64KB capacities.">
+    <rect x="490" y="580" width="180" height="60" rx="6" fill="#78350f" stroke="#fbbf24" stroke-width="1.2"/>
+    <text x="580" y="602" text-anchor="middle" font-size="11" font-weight="700" fill="white">Shared L3 Cache (LLC)</text>
+    <text x="580" y="618" text-anchor="middle" font-size="9" fill="#fef3c7">16 KB · 8-Way · 16B Line</text>
+    <text x="580" y="630" text-anchor="middle" font-size="8" fill="#fde68a">$t_{L3} = 20$ cycles latency</text>
   </g>
 
-  <!-- report box -->
-  <g class="node-box" data-tip="<b>test_isa.py</b><br/>Unit regression tests: basic_alu, memory_ld_st (confirms load-use stall), stack_and_subroutines (CALL/RET), flags_and_branches (CMP/JL). Must all pass before running main.">
-    <rect x="630" y="630" width="155" height="52" rx="7" fill="#6b1919" opacity="0.85" stroke="#fda4af" stroke-width="1.3"/>
-    <text x="707" y="650" text-anchor="middle" font-size="11" font-weight="700" fill="white">test_isa.py</text>
-    <text x="707" y="664" text-anchor="middle" font-size="9" fill="#ffe4e6">4 regression tests</text>
-    <text x="707" y="675" text-anchor="middle" font-size="8" fill="#fda4af">ALU·Mem·Stack·Flags</text>
+  <g class="node-box" data-tip="<b>Main Physical Memory</b><br/>Address space: 65,536 Bytes (64 KB).<br/>Access Penalty: 50 cycles.<br/>Write policy: Write-Through with allocation across active hierarchy tiers.">
+    <rect x="720" y="580" width="160" height="60" rx="6" fill="#451a03" stroke="#fbbf24" stroke-width="1.2"/>
+    <text x="800" y="602" text-anchor="middle" font-size="11" font-weight="700" fill="white">Main Memory</text>
+    <text x="800" y="618" text-anchor="middle" font-size="9" fill="#fef3c7">64 KB Global Memory</text>
+    <text x="800" y="630" text-anchor="middle" font-size="8" fill="#fde68a">$t_{\text{mem}} = 50$ cycles penalty</text>
   </g>
 
-  <!-- metrics arrows -->
-  <line x1="95" y1="350" x2="107" y2="628" stroke="#f43f5e" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arr-rose)" opacity="0.7"/>
-  <line x1="107" y1="682" x2="220" y2="682" stroke="#f43f5e" stroke-width="1.2" marker-end="url(#arr-rose)"/>
-  <line x1="375" y1="656" x2="408" y2="656" stroke="#f43f5e" stroke-width="1.2" marker-end="url(#arr-rose)"/>
-  <line x1="585" y1="656" x2="628" y2="656" stroke="#f43f5e" stroke-width="1.2" marker-end="url(#arr-rose)"/>
+  <g class="node-box" data-tip="<b>5 Configurable Cache Flow Modes</b><br/>• Mode 1: L1 $\rightarrow$ L2 $\rightarrow$ Mem (Sequential 2-level)<br/>• Mode 2: L1 $\rightarrow$ L2 $\rightarrow$ L3 $\rightarrow$ Mem (Sequential 3-level)<br/>• Mode 3: L1 $\rightarrow$ (L2 $\parallel$ L3) $\rightarrow$ Mem (Parallel L2/L3)<br/>• Mode 4: (L1 $\parallel$ L3) $\rightarrow$ L2 $\rightarrow$ Mem (Parallel L1/L3 to L2)<br/>• Mode 5: (L1 $\parallel$ L2 $\parallel$ L3) $\rightarrow$ Mem (Full Parallel Broadcast)">
+    <rect x="900" y="580" width="140" height="60" rx="6" fill="#b45309" stroke="#fbbf24" stroke-width="1.2"/>
+    <text x="970" y="600" text-anchor="middle" font-size="10" font-weight="700" fill="white">5 Cache Flow Modes</text>
+    <text x="970" y="616" text-anchor="middle" font-size="8" fill="#fef3c7">Mode 1: L1-L2-Mem</text>
+    <text x="970" y="628" text-anchor="middle" font-size="8" fill="#fef3c7">Mode 2: L1-L2-L3-Mem</text>
+    <text x="970" y="639" text-anchor="middle" font-size="7.5" fill="#fde68a">Mode 3,4,5: Concurrent</text>
+  </g>
 
-  <!-- scheduler → pipeline flow (vertical) -->
-  <line x1="505" y1="58" x2="299" y2="156" stroke="#6366f1" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arr)" opacity="0.6"/>
-  <line x1="692" y1="58" x2="503" y2="218" stroke="#4338ca" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arr)" opacity="0.6"/>
+  <!-- Flow connections for cache -->
+  <line x1="210" y1="610" x2="258" y2="610" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <line x1="440" y1="610" x2="488" y2="610" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <line x1="670" y1="610" x2="718" y2="610" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <line x1="880" y1="610" x2="898" y2="610" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr-amber)"/>
 
-  <!-- demo_programs to scheduler -->
-  <line x1="277" y1="86" x2="430" y2="58" stroke="#10b981" stroke-width="1.2" stroke-dasharray="3,3" marker-end="url(#arr-green)" opacity="0.6"/>
+  <!-- Summary box inside Cache Layer -->
+  <rect x="30" y="655" width="1010" height="74" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="50" y="675" font-size="9.5" fill="#fcd34d" font-weight="700">ANALYTICAL AVERAGE MEMORY ACCESS TIME (AMAT) MODELS:</text>
+  <text x="50" y="694" font-size="8.5" fill="#cbd5e1">Mode 1: $\text{AMAT}_1 = t_{L1} + m_{L1}(t_{L2} + m_{L2} \cdot t_{\text{mem}})$ | Mode 2: $\text{AMAT}_2 = t_{L1} + m_{L1}(t_{L2} + m_{L2}(t_{L3} + m_{L3} \cdot t_{\text{mem}}))$</text>
+  <text x="50" y="714" font-size="8.5" fill="#cbd5e1">Mode 3: $\text{AMAT}_3 = t_{L1} + m_{L1}(\min(t_{L2},t_{L3}) + m_{L2}m_{L3}t_{\text{mem}})$ | Mode 5: $\text{AMAT}_5 = \min(t_{L1},t_{L2},t_{L3}) + m_{L1}m_{L2}m_{L3}t_{\text{mem}}$</text>
+
+  <!-- ═══════════════════════════════════════════════
+       LAYER 5: DESIGN SPACE EXPLORER & PARETO FRONTIER
+  ══════════════════════════════════════════════════ -->
+  <g class="node-box" data-tip="<b>SRAM Silicon Area Model</b><br/>Area (kGE) = (Sets × Assoc × (Bits_per_line) × 1.5 × (1 + 0.08 log2(Assoc))) / 1000.<br/>Models memory tag arrays, valid/dirty bits, and comparator routing overhead.">
+    <rect x="30" y="790" width="220" height="56" rx="6" fill="#9d174d" stroke="#f472b6" stroke-width="1.2"/>
+    <text x="140" y="812" text-anchor="middle" font-size="11" font-weight="700" fill="white">SRAM Physical Area Model</text>
+    <text x="140" y="828" text-anchor="middle" font-size="8.5" fill="#fce7f3">Tag Array + Comparator Overhead</text>
+    <text x="140" y="839" text-anchor="middle" font-size="8" fill="#fbcfe8">Gate Equivalents (kGE)</text>
+  </g>
+
+  <g class="node-box" data-tip="<b>36-Point Design Space Sweep</b><br/>Evaluates combinations of L1 (512B-2KB), L2 (2KB-8KB), and L3 (8KB-64KB) under varied associativities (1-way to 16-way).">
+    <rect x="280" y="790" width="230" height="56" rx="6" fill="#831843" stroke="#f472b6" stroke-width="1.2"/>
+    <text x="395" y="812" text-anchor="middle" font-size="11" font-weight="700" fill="white">36-Configuration Grid Sweep</text>
+    <text x="395" y="828" text-anchor="middle" font-size="8.5" fill="#fce7f3">Multi-Dimensional Cache Parameter Sweep</text>
+    <text x="395" y="839" text-anchor="middle" font-size="8" fill="#fbcfe8">L1/L2/L3 Size & Assoc Variations</text>
+  </g>
+
+  <g class="node-box" data-tip="<b>Multi-Objective Pareto Frontier</b><br/>Non-dominated sorting isolates two optimal sweet spots:<br/>• Design #1 (Min Area): 289.98 kGE, AMAT=2.1523 cycles<br/>• Design #2 (Low Latency): 392.98 kGE, AMAT=2.1444 cycles">
+    <rect x="540" y="790" width="250" height="56" rx="6" fill="#701a75" stroke="#f472b6" stroke-width="1.2"/>
+    <text x="665" y="812" text-anchor="middle" font-size="11" font-weight="700" fill="white">Pareto-Optimal Frontier</text>
+    <text x="665" y="828" text-anchor="middle" font-size="8.5" fill="#f5d0fe">Design #1: 289.98 kGE, 2.152 cyc</text>
+    <text x="665" y="839" text-anchor="middle" font-size="8" fill="#f0abfc">Design #2: 392.98 kGE, 2.144 cyc</text>
+  </g>
+
+  <g class="node-box" data-tip="<b>15-Test Verification Suite</b><br/>100% automated regression verification: ALU correctness, memory transactions, stack frames, branch prediction accuracy (>80%), 5 cache modes, OoO reordering.">
+    <rect x="820" y="790" width="210" height="56" rx="6" fill="#500724" stroke="#f472b6" stroke-width="1.2"/>
+    <text x="925" y="812" text-anchor="middle" font-size="11" font-weight="700" fill="white">15-Test Regression Suite</text>
+    <text x="925" y="828" text-anchor="middle" font-size="8.5" fill="#fce7f3">100% Verification Pass Rate</text>
+    <text x="925" y="839" text-anchor="middle" font-size="8" fill="#fbcfe8">ISA · Hazards · Modes · OoO</text>
+  </g>
+
+  <line x1="250" y1="818" x2="278" y2="818" stroke="#f472b6" stroke-width="1.5" marker-end="url(#arr-rose)"/>
+  <line x1="510" y1="818" x2="538" y2="818" stroke="#f472b6" stroke-width="1.5" marker-end="url(#arr-rose)"/>
+  <line x1="790" y1="818" x2="818" y2="818" stroke="#f472b6" stroke-width="1.5" marker-end="url(#arr-rose)"/>
 
 </svg>
+</div>
 
 <script>
   const tooltip = document.getElementById('tooltip');
@@ -406,7 +369,7 @@
     el.addEventListener('mousemove', e => {
       tooltip.innerHTML = el.getAttribute('data-tip');
       let x = e.clientX + 14, y = e.clientY - 10;
-      if (x + 290 > window.innerWidth) x = e.clientX - 300;
+      if (x + 330 > window.innerWidth) x = e.clientX - 330;
       tooltip.style.left = x + 'px';
       tooltip.style.top  = y + 'px';
       tooltip.classList.add('visible');

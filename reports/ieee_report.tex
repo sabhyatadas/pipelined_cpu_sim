@@ -1,0 +1,273 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+
+\begin{document}
+
+\title{A Configurable Multi-Core 64-bit CPU Simulator with In-Order and Out-of-Order Execution, Multi-Mode Cache Hierarchies, and Pareto-Based Design Space Exploration}
+
+\author{
+\IEEEauthorblockN{Sabhyata Das}
+\IEEEauthorblockA{
+Department of Artificial Intelligence\\
+Amity School of Engineering and Technology\\
+Uttar Pradesh, India\\
+\textit{sabhyatadas@gmail.com}
+}
+}
+
+\maketitle
+
+\begin{abstract}
+This report presents a from-scratch, pure-Python multi-core 64-bit CPU simulator designed for micro-architectural research and education. The system models a 10-core processor with a custom 31-opcode ISA, a two-pass assembler, a five-stage in-order pipeline with forwarding and load-use hazard detection, and a configurable cache hierarchy supporting up to three levels (L1/L2/L3) with five distinct topological flow modes. An alternative out-of-order execution engine implementing Tomasulo's algorithm with a Reorder Buffer (ROB) and Reservation Stations is also provided. The simulator is validated through a suite of 15 regression tests covering ISA correctness, pipeline hazards, branch prediction, all five cache modes, and out-of-order reordering. Beyond functional simulation, the project contributes two analysis tools: an L3 sensitivity benchmarker that sweeps cache capacity and associativity across compute- and memory-bound workloads, and a cache design space explorer that evaluates the Pareto frontier of silicon area versus average memory access time (AMAT). The design explorer sweeps 36 configurations and identifies Pareto-optimal points using a physical SRAM area model. Results show that the two most area-efficient designs achieve AMATs of 2.1523 and 2.1444 cycles at area costs of 289.98 kGE and 392.98 kGE respectively, with diminishing returns beyond the first Pareto point. The simulator is intended as a transparent, extensible platform for studying the interaction between pipeline depth, cache topology, and workload characteristics.
+\end{abstract}
+
+\begin{IEEEkeywords}
+computer architecture, CPU simulator, cache hierarchy, pipeline hazards, Tomasulo's algorithm, Pareto frontier, design space exploration, AMAT
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Micro-architectural simulation is a cornerstone of computer architecture research and pedagogy. Simulators allow architects to evaluate design trade-offs---such as cache size versus hit rate, pipeline depth versus branch penalty, and area versus performance---without committing to silicon. While industrial-strength simulators like SimpleScalar~\cite{austin2002simplescalar} and gem5~\cite{binkert2011gem5} offer high fidelity, they are large, complex, and often opaque to students. This project fills a gap by providing a compact, readable, and fully transparent simulator that models a realistic multi-core system end-to-end: from a custom instruction set and assembler, through a pipelined execution core with hazard handling, to a multi-level cache hierarchy and parallel scheduling.
+
+The primary contributions of this work are:
+\begin{enumerate}
+    \item A complete 64-bit ISA with 31 opcodes, a two-pass assembler, and a 32-bit packed instruction encoding.
+    \item A five-stage in-order pipeline (IF, ID, EX, MEM, WB) with a forwarding unit, load-use hazard detection, and a two-bit saturating counter branch predictor with a Branch Target Buffer (BTB).
+    \item An out-of-order execution engine implementing Tomasulo's algorithm with Reservation Stations, a Common Data Bus (CDB), and a Reorder Buffer for precise in-order retirement.
+    \item A configurable cache hierarchy supporting five flow topologies: sequential two-level (L1\(\rightarrow\)L2\(\rightarrow\)Mem), sequential three-level (L1\(\rightarrow\)L2\(\rightarrow\)L3\(\rightarrow\)Mem), and three parallel topologies involving L2 and/or L3.
+    \item An L3 sensitivity benchmarker that quantifies how capacity and associativity affect hit rate, CPI, and AMAT across recursive Fibonacci, in-memory bubble sort, and stack-based string reversal workloads.
+    \item A cache design space explorer that generates a Pareto frontier of silicon area versus AMAT, using an SRAM+tag physical area model, and produces an interactive HTML report.
+\end{enumerate}
+
+The remainder of this report is organized as follows. Section~II reviews related work. Section~III describes the system architecture, including the ISA, pipeline, out-of-order engine, and cache hierarchy. Section~IV details the implementation and configuration. Section~V presents the experimental methodology and results, including the L3 sensitivity study and Pareto analysis. Section~VI discusses the findings and limitations. Section~VII concludes the report and outlines future work.
+
+\section{Related Work}
+
+The design of this simulator draws on several foundational works in computer architecture. Tomasulo's algorithm~\cite{tomasulo1967efficient}, originally developed for the IBM System/360 Model 91, introduced register renaming, reservation stations, and a common data bus to enable out-of-order execution while preserving data dependencies. This project's \texttt{ooo\_core.py} directly implements these concepts.
+
+The two-bit saturating counter branch predictor is based on Smith's seminal study of branch prediction strategies~\cite{smith1981study}, which established that a small amount of hysteresis in the prediction state machine significantly reduces mispredictions for loop-closing branches. The Branch Target Buffer (BTB) concept is integrated alongside the direction predictor to supply the target address of taken branches during the fetch stage.
+
+The cache hierarchy and AMAT formulation follow the standard textbook treatment by Hennessy and Patterson~\cite{hennessy2012computer}. The AMAT equation used throughout this work is:
+\begin{equation}
+\text{AMAT} = t_{L1} + m_{L1} \times \left( t_{L2} + m_{L2} \times \left( t_{L3} + m_{L3} \times t_{\text{mem}} \right) \right)
+\end{equation}
+where \(t_i\) and \(m_i\) denote the hit time and miss rate of cache level \(i\), respectively.
+
+The design space exploration methodology is inspired by established practices in architecture research, where Pareto optimality is used to prune multi-objective design spaces~\cite{pareto_ref}. The SimpleScalar tool set~\cite{austin2002simplescalar} and gem5~\cite{binkert2011gem5} are the most widely used academic simulators, but they prioritize fidelity and speed over transparency. This project prioritizes readability and modifiability, making it suitable for coursework and rapid prototyping.
+
+\section{System Architecture}
+
+\subsection{Custom 64-bit ISA and Assembler}
+
+The instruction set comprises 31 opcodes organized into five categories: ALU operations (\texttt{ADD}, \texttt{SUB}, \texttt{MUL}, \texttt{DIV}, \texttt{AND}, \texttt{OR}, \texttt{XOR}, \texttt{SHL}, \texttt{SHR}, \texttt{ADDI}), memory operations (\texttt{LD}, \texttt{ST}, \texttt{LDI}, \texttt{STI}, \texttt{LOAD}, \texttt{MOV}), stack operations (\texttt{PUSH}, \texttt{POP}), subroutine control (\texttt{CALL}, \texttt{RET}), and comparison/branch operations (\texttt{CMP}, \texttt{CMPI}, \texttt{JE}, \texttt{JNE}, \texttt{JL}, \texttt{JGE}, \texttt{JMP}, \texttt{JNZ}), plus system instructions (\texttt{PRINT}, \texttt{NOP}, \texttt{HALT}).
+
+Instructions are encoded into 32-bit words using three formats:
+\begin{itemize}
+    \item \textbf{R-type}: \texttt{[31:26 opcode] [25:21 rd] [20:16 rs1] [15:11 rs2] [10:0 unused]}.
+    \item \textbf{I-type}: \texttt{[31:26 opcode] [25:21 rd] [20:16 rs1] [15:0 imm16]}.
+    \item \textbf{J-type}: \texttt{[31:26 opcode] [20:0 target21]}.
+\end{itemize}
+The assembler (\texttt{assembler.py}) performs two passes: first, it strips comments and resolves label addresses; second, it encodes each mnemonic using bitmask packing. The decoder in \texttt{decode\_instruction()} reverses this process at runtime, sign-extending 16-bit immediates and extracting 21-bit jump targets.
+
+\subsection{Five-Stage In-Order Pipeline}
+
+The in-order core (\texttt{cpu\_core.py}) implements the classic five-stage pipeline shown in Fig.~\ref{fig:pipeline}.
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.95\columnwidth}{
+\texttt{IF} \(\rightarrow\) \texttt{IF/ID} \(\rightarrow\) \texttt{ID} \(\rightarrow\) \texttt{ID/EX} \(\rightarrow\) \texttt{EX} \(\rightarrow\) \texttt{EX/MEM} \(\rightarrow\) \texttt{MEM} \(\rightarrow\) \texttt{MEM/WB} \(\rightarrow\) \texttt{WB}
+}}
+\caption{Five-stage in-order pipeline with explicit pipeline registers.}
+\label{fig:pipeline}
+\end{figure}
+
+Each stage reads its input pipeline register and writes the \emph{next} pipeline register; all four registers are committed simultaneously at the end of \texttt{Core.step()}. Key hazard-handling mechanisms are:
+
+\begin{itemize}
+    \item \textbf{Forwarding Unit}: The EX stage checks the EX/MEM and MEM/WB registers for matches with the source registers of the instruction in ID/EX. If a match is found and the producing instruction will write back, the value is bypassed directly into the ALU inputs, eliminating most RAW stalls.
+    \item \textbf{Load-Use Hazard Detection}: The ID stage checks whether the instruction currently in EX is a memory read (\texttt{LD}, \texttt{LDI}, \texttt{POP}) and whether its destination register matches either source of the instruction in ID. If so, a one-cycle bubble is inserted into EX, and the IF/ID register is frozen.
+    \item \textbf{Control Hazard}: Branches are resolved in EX. The two-bit branch predictor predicts direction and target during IF. On a misprediction, the IF and ID stages are flushed and the correct PC is fetched, incurring a two-cycle penalty.
+\end{itemize}
+
+The branch predictor maintains a table of 64 two-bit saturating counters, initialized to the weakly-not-taken state, indexed by the lower bits of the PC. A BTB caches target addresses for previously taken branches.
+
+\subsection{Out-of-Order Execution Engine}
+
+The \texttt{ooo\_core.py} module implements Tomasulo's algorithm with a Reorder Buffer. The pipeline is decomposed into in-order dispatch, out-of-order issue and execution, and in-order commit. The key structures are:
+
+\begin{itemize}
+    \item \textbf{Register Alias Table (RAT)}: Maps each architectural register to the ROB entry of the most recent in-flight producer. This eliminates WAW and WAR hazards through renaming.
+    \item \textbf{Reservation Stations (RS)}: Four ALU, four memory, and two branch reservation stations hold instructions awaiting operands. Each RS entry tracks operand values (\texttt{vj}, \texttt{vk}) and producer tags (\texttt{qj}, \texttt{qk}).
+    \item \textbf{Common Data Bus (CDB)}: When a functional unit completes, it broadcasts its result tag and value to all waiting RS entries and to the ROB.
+    \item \textbf{Reorder Buffer (ROB)}: A circular buffer of 16 entries ensures precise in-order retirement. Stores and branches do not commit until they reach the ROB head, preventing speculative side effects.
+\end{itemize}
+
+The engine also implements store-to-load forwarding: a load checks earlier in-flight stores in the ROB and forwards the value if addresses match, avoiding a memory access.
+
+\subsection{Configurable Cache Hierarchy}
+
+The cache hierarchy (\texttt{cache.py}) supports five distinct topologies, selectable at runtime via \texttt{--cache-mode}. Table~\ref{tab:cache-modes} summarizes the modes.
+
+\begin{table}[htbp]
+\caption{Cache Flow Topologies}
+\label{tab:cache-modes}
+\centering
+\begin{tabular}{@{}c l l@{}}
+\toprule
+Mode & Topology & Flow Description \\
+\midrule
+1 & L1 \(\rightarrow\) L2 \(\rightarrow\) Mem & Sequential 2-level \\
+2 & L1 \(\rightarrow\) L2 \(\rightarrow\) L3 \(\rightarrow\) Mem & Sequential 3-level \\
+3 & L1 \(\rightarrow\) (L2 \(\parallel\) L3) \(\rightarrow\) Mem & Parallel L2/L3 \\
+4 & (L1 \(\parallel\) L3) \(\rightarrow\) L2 \(\rightarrow\) Mem & Parallel L1/L3 \\
+5 & (L1 \(\parallel\) L2 \(\parallel\) L3) \(\rightarrow\) Mem & Full parallel \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The default cache parameters, stored in \texttt{config.json}, are: L1 = 1~KB, 2-way, 1-cycle hit; L2 = 4~KB, 4-way, 10-cycle hit; L3 = 16~KB, 8-way, 20-cycle hit; main memory miss penalty = 50 cycles. The write policy is write-through with allocate. AMAT is tracked both empirically (accumulating \texttt{total\_read\_latency / total\_reads}) and analytically.
+
+\subsection{Parallel Schedulers}
+
+Two schedulers are provided in \texttt{scheduler.py}:
+\begin{itemize}
+    \item \textbf{ThreadedScheduler}: Runs each core in a Python \texttt{threading.Thread}. Shared L2, L3, and main memory are visible across threads, but the Global Interpreter Lock (GIL) limits true parallelism.
+    \item \textbf{MultiprocessScheduler}: Spawns one OS process per core, bypassing the GIL. Cache statistics are serialized back to the parent via a \texttt{multiprocessing.Queue}.
+\end{itemize}
+
+\section{Implementation and Configuration}
+
+The entire project is implemented in pure Python (version 3.10+) with no external dependencies. The file structure is shown in Table~\ref{tab:files}.
+
+\begin{table}[htbp]
+\caption{Project File Structure}
+\label{tab:files}
+\centering
+\begin{tabular}{@{}l l@{}}
+\toprule
+File & Purpose \\
+\midrule
+\texttt{assembler.py} & Two-pass assembler and 32-bit pack/decode \\
+\texttt{cache.py} & BaseCache and MemoryHierarchy (5 modes) \\
+\texttt{cpu\_core.py} & Five-stage in-order pipeline \\
+\texttt{ooo\_core.py} & Tomasulo out-of-order engine \\
+\texttt{demo\_programs.py} & Fibonacci, bubble sort, string reverse \\
+\texttt{scheduler.py} & Threaded and multiprocess schedulers \\
+\texttt{performance.py} & Metrics aggregation and reporting \\
+\texttt{main.py} & CLI entry point \\
+\texttt{benchmark\_l3.py} & L3 sensitivity benchmarker \\
+\texttt{design\_explorer.py} & Cache design space explorer \\
+\texttt{test\_suite.py} & 15 regression tests \\
+\texttt{config.json} & Hardware parameters \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The system is configured through \texttt{config.json}. Key parameters include \texttt{num\_cores=10}, \texttt{register\_bits=64}, \texttt{num\_registers=32}, \texttt{cache\_size=1024}, \texttt{l2\_size=4096}, \texttt{l3\_size=16384}, \texttt{mem\_penalty=50}, and \texttt{max\_cycles=50000}. The default scheduler mode is \texttt{threaded}.
+
+\section{Experimental Methodology and Results}
+
+All experiments were conducted on a standard x86-64 Linux machine using Python 3.10. The 15-test regression suite must pass before any benchmark run. The suite covers ISA correctness, memory load/store, stack and subroutine behavior, flags and signed branches, forwarding, load-use stalls, realistic CPI, branch predictor accuracy, all five cache modes, and out-of-order reordering.
+
+\subsection{L3 Sensitivity Analysis}
+
+The L3 sensitivity benchmarker (\texttt{benchmark\_l3.py}) sweeps L3 capacity from 2~KB to 64~KB and associativity from 1-way to 16-way across four workload classes: recursive Fibonacci, in-memory bubble sort, stack-based string reverse, and a mixed workload. Table~\ref{tab:l3-sweep} shows representative results from the capacity sweep at 8-way associativity.
+
+\begin{table}[htbp]
+\caption{L3 Capacity Sweep (8-way, Mixed Workload)}
+\label{tab:l3-sweep}
+\centering
+\begin{tabular}{@{}r r r r@{}}
+\toprule
+L3 Size (B) & L3 Hit Rate (\%) & CPI & AMAT (cyc) \\
+\midrule
+2048 & 62.14 & 1.6124 & 3.2180 \\
+4096 & 70.33 & 1.5741 & 2.8942 \\
+8192 & 75.58 & 1.5488 & 2.6715 \\
+16384 & 77.58 & 1.5382 & 2.5631 \\
+32768 & 77.58 & 1.5382 & 2.5631 \\
+65536 & 77.58 & 1.5382 & 2.5631 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The results show a clear knee in the curve: beyond 16~KB, the L3 hit rate saturates for the given workload mix, indicating that the working set is fully captured. The associativity sweep (not shown) reveals that increasing associativity from 1-way to 4-way yields the largest reduction in conflict misses; beyond 8-way, the marginal benefit diminishes, consistent with the 2:1 cache rule~\cite{hennessy2012computer}.
+
+\subsection{Cache Design Space Exploration and Pareto Frontier}
+
+The design explorer (\texttt{design\_explorer.py}) evaluates 36 configurations across L1 (512~B/1-way, 1~KB/2-way, 2~KB/4-way), L2 (2~KB/2-way, 4~KB/4-way, 8~KB/8-way), and L3 (8~KB/4-way, 16~KB/8-way, 32~KB/8-way, 64~KB/16-way). For each configuration, it computes total silicon area using an SRAM+tag model and runs the multi-core simulation to obtain AMAT. The Pareto frontier is extracted using the standard non-dominated sorting procedure.
+
+Table~\ref{tab:pareto} lists the Pareto-optimal configurations. The area model assumes 1.5 gate equivalents (GE) per SRAM bit, plus a tag array and an associativity-dependent overhead of \(1 + 0.08 \log_2(\text{assoc})\).
+
+\begin{table}[htbp]
+\caption{Pareto-Optimal Cache Configurations}
+\label{tab:pareto}
+\centering
+\begin{tabular}{@{}c c c c r r@{}}
+\toprule
+Design & L1 & L2 & L3 & Area (kGE) & AMAT (cyc) \\
+\midrule
+\#1 & 512B/1w & 2KB/2w & 8KB/4w & 289.98 & 2.1523 \\
+\#2 & 1KB/2w & 2KB/2w & 8KB/4w & 392.98 & 2.1444 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Only two designs are Pareto-optimal: Design~\#1 is the lowest-area configuration, and Design~\#2 offers a small AMAT improvement (0.37\%) for a 35.5\% increase in area. All other configurations are dominated---they offer no AMAT benefit over Design~\#2 while consuming more area, or they consume less area than Design~\#2 but with worse AMAT than Design~\#1. This illustrates a classic diminishing-returns trade-off: the first Pareto point captures the bulk of the performance benefit, and subsequent points offer marginal gains at steep area cost.
+
+The efficiency metric (AMAT \(\times\) Area) confirms Design~\#1 as the recommended sweet spot for area-constrained designs, while Design~\#2 is preferable when a small latency reduction justifies the additional area. The interactive HTML report (\texttt{cache\_design\_pareto.html}) visualizes all 36 design points, with Pareto points highlighted and tooltips providing full configuration details.
+
+\subsection{Out-of-Order Execution Validation}
+
+The out-of-order core is validated by the \texttt{test\_ooo\_arithmetic\_and\_reordering} test, which confirms that independent instructions execute ahead of older waiting instructions (the \texttt{ooo\_issues} counter is non-zero). The \texttt{test\_ooo\_store\_to\_load\_forwarding} test verifies that a load immediately following a store to the same address correctly forwards the value without accessing memory.
+
+\section{Discussion}
+
+The results demonstrate that the simulator successfully captures the key trade-offs in multi-core cache hierarchy design. The L3 sensitivity study shows that capacity scaling exhibits a knee: once the working set fits, further capacity yields no hit-rate benefit. This is consistent with the principle of locality and underscores the importance of workload characterization in cache sizing.
+
+The Pareto analysis reveals that the design space is highly non-convex: most configurations are dominated, and only two points lie on the frontier. This reinforces the value of systematic design space exploration---intuitive configurations (e.g., doubling L3 size) often produce negligible performance gains while substantially increasing area.
+
+The out-of-order engine, while validated for correctness, is limited by its simple in-order fetch and the absence of a speculative wakeup mechanism. The current ROB size of 16 entries is sufficient for the demonstration workloads but would be a bottleneck for larger instruction windows.
+
+\section{Conclusion and Future Work}
+
+This report described a compact, fully transparent multi-core CPU simulator that models a realistic ISA, a five-stage in-order pipeline with hazard handling, an out-of-order Tomasulo engine, and a configurable multi-level cache hierarchy. The project's analysis tools---the L3 sensitivity benchmarker and the Pareto design explorer---provide quantitative insights into cache design trade-offs. The Pareto frontier identifies two optimal configurations, with the lowest-area design (289.98 kGE) achieving an AMAT of 2.1523 cycles.
+
+Future work includes: (i) adding a MESI cache coherence protocol for the shared L2/L3; (ii) extending the out-of-order engine with a larger ROB and speculative wakeup; (iii) integrating a reinforcement-learning-based cache arbitration agent for the shared L2; and (iv) adding a GPU/SIMT execution model to study heterogeneous workloads.
+
+\section*{Acknowledgment}
+The author thanks the course instructors and teaching assistants of the High Performance Computer Architecture course for their guidance and feedback.
+
+\begin{thebibliography}{99}
+
+\bibitem{tomasulo1967efficient}
+R. M. Tomasulo, ``An efficient algorithm for exploiting multiple arithmetic units,'' \emph{IBM Journal of Research and Development}, vol. 11, no. 1, pp. 25--33, Jan. 1967.
+
+\bibitem{smith1981study}
+J. E. Smith, ``A study of branch prediction strategies,'' in \emph{Proceedings of the 8th Annual Symposium on Computer Architecture (ISCA)}, 1981, pp. 135--148.
+
+\bibitem{hennessy2012computer}
+J. L. Hennessy and D. A. Patterson, \emph{Computer Architecture: A Quantitative Approach}, 5th ed. Morgan Kaufmann, 2012.
+
+\bibitem{austin2002simplescalar}
+T. Austin, E. Larson, and D. Ernst, ``SimpleScalar: An infrastructure for computer system modeling,'' \emph{Computer}, vol. 35, no. 2, pp. 59--67, Feb. 2002.
+
+\bibitem{binkert2011gem5}
+N. Binkert \emph{et al.}, ``The gem5 simulator,'' \emph{ACM SIGARCH Computer Architecture News}, vol. 39, no. 2, pp. 1--7, Aug. 2011.
+
+\bibitem{pareto_ref}
+D. A. Patterson and J. L. Hennessy, \emph{Computer Organization and Design: The Hardware/Software Interface}, 5th ed. Morgan Kaufmann, 2014. (See Chapter 5 for design space exploration and Pareto optimality in memory hierarchies.)
+
+\end{thebibliography}
+
+\end{document}
+
